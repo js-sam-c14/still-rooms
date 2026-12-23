@@ -9,6 +9,7 @@ var _room: AudioStreamPlayer
 var _drip: AudioStreamPlayer3D
 var _knock: AudioStreamPlayer3D
 var _hum: AudioStreamPlayer
+var _music: AudioStreamPlayer
 var _started := false
 var _powered := true
 var _drip_in := 1.6
@@ -37,6 +38,10 @@ func _ready() -> void:
 	_hum.stream = _loop(_hum_bed(2.0), RATE)
 	_hum.volume_db = -24.0
 	add_child(_hum)
+	_music = AudioStreamPlayer.new()
+	_music.stream = _loop(_music_bed(12.0), RATE)
+	_music.volume_db = -20.0
+	add_child(_music)
 	_drip = AudioStreamPlayer3D.new()
 	_drip.position = Vector3(0.35, 2.35, -11.5)
 	_drip.unit_size = 2.0
@@ -56,6 +61,7 @@ func start() -> void:
 	_drone.play()
 	_room.play()
 	_hum.play()
+	_music.play()
 
 
 func _process(delta: float) -> void:
@@ -150,7 +156,16 @@ func rustle() -> void:
 	_play(_burst(0.05, 0.06, 1600.0, true))
 
 
-func sting() -> void:
+func scream() -> void:
+	_play(_tone(520.0, 90.0, 0.55, 0.42))
+	_play(_tone(740.0, 140.0, 0.4, 0.22))
+	_play(_burst(0.35, 0.55, 1800.0, true))
+	_play(_tone(48.0, 32.0, 0.7, 0.35))
+
+
+func shock() -> void:
+	_play(_tone(880.0, 180.0, 0.12, 0.3))
+	_play(_burst(0.08, 0.4, 2400.0, true))
 	_play(_tone(70.0, 34.0, 0.45, 0.28))
 	_play(_burst(0.22, 0.32, 1600.0, true))
 
@@ -168,6 +183,10 @@ func attach_radio(at: Vector3) -> void:
 	add_child(radio)
 	radio.global_position = at
 	radio.play()
+
+
+func sting() -> void:
+	shock()
 
 
 func threat(dist: float) -> void:
@@ -269,6 +288,29 @@ func _hum_bed(seconds: float) -> PackedFloat32Array:
 	return out
 
 
+func _music_bed(seconds: float) -> PackedFloat32Array:
+	var n := int(RATE * seconds)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var roots: Array[float] = [46.25, 49.0, 55.0, 51.91, 43.65, 58.27]
+	var step := float(n) / float(roots.size())
+	for i in n:
+		var t := float(i) / float(RATE)
+		var idx := mini(int(float(i) / step), roots.size() - 1)
+		var f: float = roots[idx]
+		var local := float(i) - float(idx) * step
+		var k := clampf(local / step, 0.0, 1.0)
+		var fade := sin(k * PI)
+		fade = fade * fade
+		var s := sin(TAU * f * t) * 0.18
+		s += sin(TAU * f * 1.498 * t) * 0.08
+		s += sin(TAU * (f * 2.01) * t) * 0.035
+		s += sin(TAU * 32.7 * t) * 0.045
+		var wobble := 0.82 + 0.18 * sin(TAU * 0.11 * t)
+		out[i] = s * fade * wobble
+	return out
+
+
 func _tone_bed(seconds: float) -> PackedFloat32Array:
 	var n := int(RATE * seconds)
 	var out := PackedFloat32Array()
@@ -315,30 +357,29 @@ func _tone(f0: float, f1: float, dur: float, gain: float) -> AudioStreamWAV:
 
 
 func _concrete_step(crouch: bool) -> AudioStreamWAV:
-	var dur := 0.03 if crouch else 0.042
+	var dur := 0.1 if crouch else 0.17
 	var n := maxi(int(RATE * dur), 8)
 	var out := PackedFloat32Array()
 	out.resize(n)
-	var low := 0.0
-	var high := 0.0
+	var body := 0.0
+	var grit := 0.0
 	var dt := 1.0 / float(RATE)
-	var low_a := dt / (1.0 / (TAU * 420.0) + dt)
-	var high_a := dt / (1.0 / (TAU * 2800.0) + dt)
-	var ring := 0.0
-	var ring_f := 1450.0 + _rng.randf_range(-180.0, 220.0)
-	var gain := 0.22 if crouch else 0.42
+	var body_a := dt / (1.0 / (TAU * 220.0) + dt)
+	var grit_a := dt / (1.0 / (TAU * 650.0) + dt)
+	var phase := 0.0
+	var thump_f := 86.0 + _rng.randf_range(-8.0, 10.0)
+	var gain := 0.4 if crouch else 0.72
 	for i in n:
 		var white := _rng.randf_range(-1.0, 1.0)
-		var prev_h := high
-		low += low_a * (white - low)
-		high += high_a * (white - high)
-		var click := white - prev_h
-		ring += TAU * ring_f * dt
+		body += body_a * (white - body)
+		grit += grit_a * (white - grit)
+		phase += TAU * thump_f * dt
 		var k := float(i) / float(n)
-		var click_env := exp(-k * 18.0)
-		var ring_env := exp(-k * 9.0)
-		var body_env := exp(-k * 7.0)
-		out[i] = (click * click_env * 0.85 + sin(ring) * ring_env * 0.22 + low * body_env * 0.18) * gain
+		var heel := exp(-k * 6.5)
+		var scrape := clampf((k - 0.1) / 0.14, 0.0, 1.0) * exp(-maxf(k - 0.28, 0.0) * 6.0)
+		var sample := sin(phase) * heel * 0.78 + body * exp(-k * 3.6) * 0.5
+		sample += (white - grit) * scrape * 0.14
+		out[i] = sample * gain
 	return _wav(out, false)
 
 

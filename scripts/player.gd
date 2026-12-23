@@ -65,6 +65,7 @@ var stamina_lock := false
 var battery := 80.0
 var light_on := false
 var has_key := false
+var keys := 0
 var level: Node = null
 
 var door_body: StaticBody3D
@@ -364,16 +365,27 @@ func _interact() -> void:
 		_emit_ammo()
 		if _audio and _audio.has_method("pickup"):
 			_audio.pickup()
-	elif kind == "key" and not has_key:
+	elif kind == "key":
+		keys += 1
 		has_key = true
 		var held = area.get_meta("mesh", null)
 		if held is Node3D:
 			held.visible = false
 		area.collision_layer = 0
-		if level and level.has_method("took_key"):
-			level.call("took_key")
+		if level and level.has_method("note_keys"):
+			level.call("note_keys", keys)
 		if _audio and _audio.has_method("pickup"):
 			_audio.pickup()
+	elif kind == "lock":
+		if keys <= 0:
+			if _audio and _audio.has_method("rattle"):
+				_audio.rattle()
+			return
+		if level and level.has_method("try_lock") and bool(level.call("try_lock", area)):
+			keys = maxi(keys - 1, 0)
+			has_key = keys > 0
+			if _audio and _audio.has_method("unlock"):
+				_audio.unlock()
 	elif kind == "ammo":
 		reserve += 8
 		_hide_pickup(area)
@@ -381,7 +393,7 @@ func _interact() -> void:
 			_audio.pickup()
 		_emit_ammo()
 	elif kind == "exit":
-		if not has_key:
+		if keys <= 0 and not has_key:
 			if _audio and _audio.has_method("rattle"):
 				_audio.rattle()
 			return
@@ -490,6 +502,7 @@ func _spawn_bullet(dir: Vector3) -> void:
 	var bullet := Node3D.new()
 	bullet.set_script(load("res://scripts/bullet.gd"))
 	get_tree().current_scene.add_child(bullet)
+	bullet.process_mode = Node.PROCESS_MODE_PAUSABLE
 	bullet.setup(origin, dir, get_rid(), self)
 
 
@@ -541,8 +554,13 @@ func _refresh_prompt() -> void:
 		var area := _interact_area()
 		if area != null:
 			var kind := str(area.get_meta("kind"))
-			if not (kind == "gun" and gun_owned) and not (kind == "door" and door_open) and not (kind == "key" and has_key):
-				next = str(area.get_meta("label"))
+			if not (kind == "gun" and gun_owned) and not (kind == "door" and door_open):
+				if kind == "lock" and bool(area.get_meta("filled", false)):
+					next = ""
+				elif kind == "lock" and keys <= 0:
+					next = "Need a key"
+				else:
+					next = str(area.get_meta("label"))
 	if next != _prompt:
 		_prompt = next
 		prompt_changed.emit(next)

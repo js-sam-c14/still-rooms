@@ -7,11 +7,16 @@ const TILE := 4.0
 
 signal escaped
 signal jolted
+signal died
+signal startled
 
 var crate: StaticBody3D
 var gun_point := Vector3.ZERO
-var objective := "Find the brass key"
+var objective := "Find the keys (0/3)"
 var won := false
+var dead_run := false
+var locks_open := 0
+var _key_marks: Array = []
 
 var _rng := RandomNumberGenerator.new()
 var _rects: Array[Dictionary] = []
@@ -51,14 +56,14 @@ func build() -> Vector3:
 		"kind": "start", "links": [],
 	})
 	var guard := 0
-	while _rects.size() < 11 and guard < 100:
+	while _rects.size() < 30 and guard < 420:
 		guard += 1
 		_try_place()
 	_add_vestibule()
 	for i in _rects.size():
 		_build_piece(i)
 	_finish_exit()
-	_place_key()
+	_place_keys()
 	_dress()
 	var start := _center(0)
 	var desk_at := start + Vector3(0.15, 0.0, -1.45)
@@ -75,10 +80,34 @@ func bind_player(who: Node3D) -> void:
 	_player = who
 
 
-func took_key() -> void:
-	objective = "Take the key to the green EXIT"
-	if _exit_area:
-		_exit_area.set_meta("label", "Open the exit")
+func note_keys(held: int) -> void:
+	if won or locks_open >= 3:
+		return
+	var found := held + locks_open
+	if found < 3:
+		objective = "Find the keys (%d/3)" % found
+	else:
+		objective = "Put the keys in the locks (%d/3)" % locks_open
+
+
+func try_lock(area: Area3D) -> bool:
+	if won or bool(area.get_meta("filled", false)):
+		return false
+	area.set_meta("filled", true)
+	area.set_meta("label", "Unlocked")
+	var mesh = area.get_meta("mesh", null)
+	if mesh is MeshInstance3D:
+		var mat := _mat(Color(0.45, 0.75, 0.42), 0.4, 0.25)
+		mat.emission_enabled = true
+		mat.emission = Color(0.45, 1.0, 0.5)
+		mat.emission_energy_multiplier = 1.1
+		mesh.material_override = mat
+	locks_open += 1
+	if locks_open >= 3:
+		open_exit()
+	else:
+		objective = "Put the keys in the locks (%d/3)" % locks_open
+	return true
 
 
 func open_exit() -> void:
@@ -95,15 +124,11 @@ func open_exit() -> void:
 
 
 func on_caught() -> void:
-	if won:
+	if won or dead_run:
 		return
-	objective = "It found you. Hold the light on its face."
-	jolted.emit()
-	var audio := get_tree().get_first_node_in_group("audio")
-	if audio and audio.has_method("sting"):
-		audio.call("sting")
-	_end_dark(true)
-	_blackout_in = 16.0
+	dead_run = true
+	objective = "It got you"
+	died.emit()
 
 
 func entity_killed() -> void:
@@ -124,7 +149,7 @@ func _process(delta: float) -> void:
 					clock_audio.call("tick")
 	if _exit_door and _exit_open:
 		_exit_door.position.y = lerpf(_exit_door.position.y, _exit_base_y + 2.5, 1.0 - exp(-4.0 * delta))
-	if _player == null or not bool(_player.get("active")) or won:
+	if _player == null or not bool(_player.get("active")) or won or dead_run:
 		return
 	_tick_flicker(delta)
 	if _dark.is_empty():
@@ -318,7 +343,7 @@ func _side(i: int, vertical: bool, along: float, a: float, b: float, mat: Materi
 	for span in spans:
 		_span(vertical, along, span[0], span[1], -0.08, 3.22, mat)
 	for center in gaps:
-		_span(vertical, along, float(center) - DOOR_W * 0.5, float(center) + DOOR_W * 0.5, 2.4, 3.22, mat)
+		_span(vertical, along, float(center) - DOOR_W * 0.5, float(center) + DOOR_W * 0.5, 2.86, 3.22, mat)
 		_threshold(vertical, along, float(center))
 
 
@@ -499,8 +524,8 @@ func _finish_exit() -> void:
 	var inward: Vector3 = _exit_plan.inward
 	if bool(_exit_plan.get("interior", false)):
 		var c := _center(_exit_i)
-		_place_exit_mark(c + Vector3(0.0, 1.55, 0.0), inward)
-		_exit_area = _use_area("exit", "Needs the key", c + Vector3(0.0, 1.2, 0.0), Vector3(1.3, 1.6, 1.3))
+		_place_exit_mark(c + Vector3(0.0, 2.05, 0.0), inward)
+		_place_locks(c + Vector3(0.0, 1.15, 0.0), inward, false)
 		return
 	var vertical: bool = _exit_plan.vertical
 	var along: float = _exit_plan.along
@@ -524,8 +549,29 @@ func _finish_exit() -> void:
 	_exit_door.position = at
 	_exit_base_y = at.y
 	add_child(_exit_door)
-	_place_exit_mark(at + inward * 0.22 + Vector3(0.0, 0.72, 0.0), inward)
-	_exit_area = _use_area("exit", "Needs the key", at + inward * 0.85 + Vector3(0.0, 0.15, 0.0), Vector3(1.3, 1.7, 1.3))
+	_place_exit_mark(at + inward * 0.28 + Vector3(0.0, 0.95, 0.0), inward)
+	_place_locks(at + inward * 0.34 + Vector3(0.0, 0.05, 0.0), inward, vertical)
+
+
+func _place_locks(origin: Vector3, inward: Vector3, vertical: bool) -> void:
+	var side := Vector3.UP.cross(inward.normalized())
+	if side.length_squared() < 0.001:
+		side = Vector3.RIGHT
+	side = side.normalized()
+	for i in 3:
+		var pos := origin + side * float(i - 1) * 0.42
+		var lock := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.16, 0.22, 0.06)
+		lock.mesh = box
+		lock.material_override = _mat(Color(0.12, 0.1, 0.08), 0.45, 0.55)
+		lock.position = pos
+		add_child(lock)
+		_face_label(lock, inward)
+		var area := _use_area("lock", "Insert key", pos + inward.normalized() * 0.2, Vector3(0.36, 0.4, 0.36))
+		area.set_meta("mesh", lock)
+		area.set_meta("filled", false)
+		area.set_meta("index", i)
 
 
 func _place_exit_mark(at: Vector3, inward: Vector3) -> void:
@@ -534,17 +580,10 @@ func _place_exit_mark(at: Vector3, inward: Vector3) -> void:
 	sign.font_size = 64
 	sign.modulate = Color(0.45, 1.0, 0.58)
 	sign.position = at
+	sign.outline_size = 12
+	sign.outline_modulate = Color(0.02, 0.08, 0.03)
 	add_child(sign)
-	var facing := inward.normalized()
-	if facing.length_squared() < 0.01:
-		facing = Vector3(0, 0, 1)
-	var z_axis := -facing
-	var x_axis := Vector3.UP.cross(z_axis)
-	if x_axis.length_squared() < 0.001:
-		x_axis = Vector3.RIGHT
-	x_axis = x_axis.normalized()
-	var y_axis := z_axis.cross(x_axis).normalized()
-	sign.basis = Basis(x_axis, y_axis, z_axis)
+	_face_label(sign, inward)
 	var glow := OmniLight3D.new()
 	glow.position = at
 	glow.light_color = Color(0.45, 1.0, 0.55)
@@ -554,43 +593,71 @@ func _place_exit_mark(at: Vector3, inward: Vector3) -> void:
 	add_child(glow)
 
 
-func _place_key() -> void:
-	_key_room = -1
-	var best := -1.0
-	var far := _center(_furthest_room()).distance_squared_to(_center(0))
-	var fallback := -1
+func _place_keys() -> void:
+	var picks: Array[int] = []
+	var halls: Array[int] = []
 	for i in _rects.size():
-		if i == 0 or i == _exit_i or str(_rects[i].kind) == "hall" or str(_rects[i].kind) == "exit":
+		if i == 0 or i == _exit_i or str(_rects[i].kind) == "exit":
 			continue
-		fallback = i
-		var d := _center(i).distance_squared_to(_center(0))
-		if d > best and (far < 0.01 or d < far * 0.92):
-			best = d
-			_key_room = i
-	if _key_room < 0:
-		_key_room = fallback if fallback >= 0 else 0
-	var at := _center(_key_room) + Vector3(0.0, 0.0, 0.4)
-	var stand := MeshInstance3D.new()
+		if str(_rects[i].kind) == "hall":
+			halls.append(i)
+		else:
+			picks.append(i)
+	picks.shuffle()
+	halls.shuffle()
+	var chosen: Array[int] = []
+	for i in picks:
+		if chosen.size() >= 3:
+			break
+		chosen.append(i)
+	for i in halls:
+		if chosen.size() >= 3:
+			break
+		chosen.append(i)
+	if chosen.is_empty():
+		chosen.append(1 if _rects.size() > 1 else 0)
+	var placed := 0
+	while placed < 3:
+		var idx: int = chosen[placed % chosen.size()]
+		var room: Dictionary = _rects[idx]
+		var spot: Vector3 = _center(idx)
+		var corner: Variant = _clear_corner(room)
+		if corner is Vector3 and placed < chosen.size():
+			var mid := _center(idx)
+			spot = (corner as Vector3).lerp(mid, 0.38)
+		else:
+			spot += Vector3(0.85 * float((placed % 3) - 1), 0.0, 0.55 * float(placed / 3))
+		spot.x = clampf(spot.x, float(room.min_x) + 0.85, float(room.max_x) - 0.85)
+		spot.z = clampf(spot.z, float(room.min_z) + 0.85, float(room.max_z) - 0.85)
+		_drop_key(spot)
+		placed += 1
+	_key_room = chosen[0]
+
+
+func _drop_key(at: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = at + Vector3(0.0, 0.46, 0.0)
+	add_child(root)
+	var brass := _mat(Color(0.78, 0.62, 0.22), 0.35, 0.7)
+	brass.emission_enabled = true
+	brass.emission = Color(0.85, 0.65, 0.2)
+	brass.emission_energy_multiplier = 0.45
+	_part_on(root, Vector3(0.12, 0.08, 0.012), Vector3(0.0, 0.04, 0.0), brass)
+	_part_on(root, Vector3(0.045, 0.16, 0.012), Vector3(0.0, -0.08, 0.0), brass)
+	_part_on(root, Vector3(0.03, 0.04, 0.012), Vector3(0.03, -0.14, 0.0), brass)
+	var area := _use_area("key", "Take the key", root.position, Vector3(0.55, 0.45, 0.55))
+	area.set_meta("mesh", root)
+	_key_marks.append({"at": at, "node": root})
+
+
+func _part_on(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(0.42, 0.72, 0.42)
-	stand.mesh = box
-	stand.material_override = _mat(Color(0.4, 0.32, 0.2), 0.75, 0.05)
-	stand.position = at + Vector3(0, 0.36, 0)
-	add_child(stand)
-	_collider(at + Vector3(0, 0.36, 0), Vector3(0.42, 0.72, 0.42))
-	var key := MeshInstance3D.new()
-	var card := BoxMesh.new()
-	card.size = Vector3(0.18, 0.012, 0.34)
-	key.mesh = card
-	var mat := _mat(Color(0.85, 0.72, 0.28), 0.35, 0.6)
-	mat.emission_enabled = true
-	mat.emission = Color(0.9, 0.75, 0.3)
-	mat.emission_energy_multiplier = 0.8
-	key.material_override = mat
-	key.position = at + Vector3(0, 0.74, 0)
-	add_child(key)
-	var area := _use_area("key", "Take the key", at + Vector3(0, 0.9, 0), Vector3(0.8, 0.8, 0.8))
-	area.set_meta("mesh", key)
+	box.size = size
+	mi.mesh = box
+	mi.position = at
+	mi.material_override = mat
+	parent.add_child(mi)
 
 
 func _furthest_room() -> int:
@@ -627,6 +694,7 @@ func _begin_dark() -> void:
 	var audio := get_tree().get_first_node_in_group("audio")
 	if audio and audio.has_method("cut"):
 		audio.call("cut")
+	startled.emit()
 
 
 func _spawn_eyes(at: Vector3) -> void:
@@ -634,8 +702,12 @@ func _spawn_eyes(at: Vector3) -> void:
 		_entity.queue_free()
 	var pos := at
 	pos.y = 0.02
-	if _player and pos.distance_to(_player.global_position) < 3.0:
-		pos += Vector3(3.2, 0.0, 0.4)
+	var room_i := _room_at(pos)
+	var room: Dictionary = _rects[room_i]
+	pos.x = clampf(pos.x, float(room.min_x) + 0.7, float(room.max_x) - 0.7)
+	pos.z = clampf(pos.z, float(room.min_z) + 0.7, float(room.max_z) - 0.7)
+	if _player and Vector2(pos.x, pos.z).distance_to(Vector2(_player.global_position.x, _player.global_position.z)) < 4.0:
+		pos.x = clampf(float(room.min_x) + 0.8, float(room.min_x) + 0.7, float(room.max_x) - 0.7)
 	var quick := _rng.randf() < 0.42
 	var body := CharacterBody3D.new()
 	body.set_script(load("res://scripts/entity.gd"))
@@ -685,6 +757,98 @@ func _tick_flicker(delta: float) -> void:
 	_flicker_room = pick
 	_flicker_left = _rng.randf_range(0.04, 0.14)
 	_flicker_in = _rng.randf_range(2.8, 7.0)
+
+
+func next_waypoint(from: Vector3, to: Vector3) -> Vector3:
+	var a := _room_at(from)
+	var b := _room_at(to)
+	if a == b:
+		return to
+	var prev := {}
+	var queue: Array[int] = [a]
+	var seen := {a: true}
+	var guard := 0
+	while not queue.is_empty() and guard < 80:
+		guard += 1
+		var cur: int = int(queue.pop_front())
+		if cur == b:
+			break
+		for n in _rects[cur].get("links", []):
+			var j := int(n)
+			if j < 0 or j >= _rects.size() or bool(seen.get(j, false)):
+				continue
+			seen[j] = true
+			prev[j] = cur
+			queue.append(j)
+	if not bool(seen.get(b, false)):
+		return to
+	var step := b
+	var hops := 0
+	while int(prev.get(step, a)) != a and hops < 80:
+		if not prev.has(step):
+			break
+		step = int(prev[step])
+		hops += 1
+	var near := _inside(a, step, 0.8)
+	var far := _inside(step, a, 0.55)
+	var portal := _portal(a, step)
+	if from.distance_to(near) < 1.15 or from.distance_to(portal) + 0.15 < from.distance_to(near):
+		return far
+	return near
+
+
+func _inside(room_i: int, other_i: int, pull: float) -> Vector3:
+	var gate := _portal(room_i, other_i)
+	var back := _center(room_i) - gate
+	back.y = 0.0
+	if back.length() > 0.2:
+		gate += back.normalized() * pull
+	gate.y = 0.02
+	return gate
+
+
+func _portal(i: int, j: int) -> Vector3:
+	var a: Dictionary = _rects[i]
+	var b: Dictionary = _rects[j]
+	if absf(float(a.max_x) - float(b.min_x)) < 0.25 or absf(float(b.max_x) - float(a.min_x)) < 0.25:
+		var along := float(a.max_x) if absf(float(a.max_x) - float(b.min_x)) < 0.25 else float(a.min_x)
+		var z0 := maxf(float(a.min_z), float(b.min_z))
+		var z1 := minf(float(a.max_z), float(b.max_z))
+		return Vector3(along, 0.0, (z0 + z1) * 0.5)
+	if absf(float(a.max_z) - float(b.min_z)) < 0.25 or absf(float(b.max_z) - float(a.min_z)) < 0.25:
+		var alongz := float(a.max_z) if absf(float(a.max_z) - float(b.min_z)) < 0.25 else float(a.min_z)
+		var x0 := maxf(float(a.min_x), float(b.min_x))
+		var x1 := minf(float(a.max_x), float(b.max_x))
+		return Vector3((x0 + x1) * 0.5, 0.0, alongz)
+	return (_center(i) + _center(j)) * 0.5
+
+
+func map_rects() -> Array:
+	var out: Array = []
+	for room in _rects:
+		out.append({
+			"min_x": float(room.min_x),
+			"max_x": float(room.max_x),
+			"min_z": float(room.min_z),
+			"max_z": float(room.max_z),
+			"kind": str(room.kind),
+		})
+	return out
+
+
+func map_threat() -> Vector3:
+	if _entity and is_instance_valid(_entity):
+		return (_entity as Node3D).global_position
+	return Vector3(99999.0, 0.0, 99999.0)
+
+
+func map_keys() -> Array:
+	var out: Array = []
+	for mark in _key_marks:
+		var node: Object = mark.get("node")
+		if node is Node3D and (node as Node3D).visible:
+			out.append(mark.get("at"))
+	return out
 
 
 func _room_at(pos: Vector3) -> int:
@@ -874,7 +1038,7 @@ func _dress() -> void:
 		var kind := str(room.kind)
 		var c := _center(i)
 		if kind == "start":
-			_place_note(c + Vector3(-2.35, 0.0, 1.35), "The pistol and the rounds are on the desk. The green EXIT is a real door, not a hole. When the lights die, F holds the beam on its face.")
+			_place_note(c + Vector3(-2.35, 0.0, 1.35), "Three brass keys. Three locks on the green door. The pistol and the rounds are on the desk. When the lights die, the beam holds it still.")
 			continue
 		var corner: Variant = _clear_corner(room)
 		if kind == "hall":
@@ -948,15 +1112,77 @@ func _hall_pipes(room: Dictionary) -> void:
 
 
 func _place_note(at: Vector3, text: String) -> void:
+	var room_i := _room_at(at)
+	var room: Dictionary = _rects[room_i]
+	var px := clampf(at.x, float(room.min_x) + 0.4, float(room.max_x) - 0.4)
+	var pz := clampf(at.z, float(room.min_z) + 0.4, float(room.max_z) - 0.4)
+	var left := px - float(room.min_x)
+	var right := float(room.max_x) - px
+	var south := pz - float(room.min_z)
+	var north := float(room.max_z) - pz
+	var best := minf(left, minf(right, minf(south, north)))
+	var pos := Vector3(px, 1.45, pz)
+	var facing := Vector3.RIGHT
+	var inset := 0.2
+	if is_equal_approx(best, left):
+		var tz := _avoid_door(true, float(room.min_x), pz, room)
+		pos = Vector3(float(room.min_x) + inset, 1.45, tz)
+		facing = Vector3.RIGHT
+	elif is_equal_approx(best, right):
+		var tz := _avoid_door(true, float(room.max_x), pz, room)
+		pos = Vector3(float(room.max_x) - inset, 1.45, tz)
+		facing = Vector3.LEFT
+	elif is_equal_approx(best, south):
+		var tx := _avoid_door(false, float(room.min_z), px, room)
+		pos = Vector3(tx, 1.45, float(room.min_z) + inset)
+		facing = Vector3(0, 0, 1)
+	else:
+		var tx := _avoid_door(false, float(room.max_z), px, room)
+		pos = Vector3(tx, 1.45, float(room.max_z) - inset)
+		facing = Vector3(0, 0, -1)
 	var paper := MeshInstance3D.new()
 	var box := BoxMesh.new()
-	box.size = Vector3(0.26, 0.34, 0.012)
+	box.size = Vector3(0.42, 0.3, 0.012)
 	paper.mesh = box
-	paper.material_override = _mat(Color(0.88, 0.84, 0.72), 0.9, 0.0)
-	paper.position = at + Vector3(0.0, 1.2, 0.0)
+	paper.material_override = _mat(Color(0.9, 0.86, 0.74), 0.9, 0.0)
+	paper.position = pos
 	add_child(paper)
-	var area := _use_area("note", "Read", paper.position, Vector3(0.55, 0.55, 0.55))
+	_face_label(paper, facing)
+	var area := _use_area("note", "Read", pos + facing * 0.28, Vector3(0.5, 0.45, 0.5))
 	area.set_meta("text", text)
+
+
+func _avoid_door(vertical: bool, along: float, t: float, room: Dictionary) -> float:
+	var shifted := t
+	for door in _doors:
+		if bool(door.vertical) != vertical:
+			continue
+		if absf(float(door.along) - along) > 0.25:
+			continue
+		var c: float = float(door.center)
+		if absf(shifted - c) < DOOR_W * 0.5 + 0.45:
+			shifted = c - DOOR_W * 0.5 - 0.5 if shifted < c else c + DOOR_W * 0.5 + 0.5
+	if vertical:
+		return clampf(shifted, float(room.min_z) + 0.45, float(room.max_z) - 0.45)
+	return clampf(shifted, float(room.min_x) + 0.45, float(room.max_x) - 0.45)
+
+
+func _face_label(node: Node3D, toward: Vector3) -> void:
+	# Label3D glyphs face local +Z. Point that face at the reader.
+	var facing := toward
+	facing.y = 0.0
+	if facing.length_squared() < 0.0001:
+		facing = Vector3(0, 0, 1)
+	facing = facing.normalized()
+	var z_axis := facing
+	var x_axis := Vector3.UP.cross(z_axis)
+	if x_axis.length_squared() < 0.001:
+		x_axis = Vector3.RIGHT
+	x_axis = x_axis.normalized()
+	var y_axis := z_axis.cross(x_axis).normalized()
+	node.basis = Basis(x_axis, y_axis, z_axis)
+	if node is Label3D:
+		(node as Label3D).set_draw_flag(Label3D.FLAG_DOUBLE_SIDED, false)
 
 
 func _place_ammo(at: Vector3) -> void:

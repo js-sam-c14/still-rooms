@@ -4,8 +4,12 @@ render_mode unshaded;
 uniform sampler2D screen_texture : hint_screen_texture, filter_linear_mipmap;
 
 void fragment() {
-	vec2 uv = SCREEN_UV;
-	float wobble = sin(uv.y * 8.0 + TIME * 1.7) * 0.0008;
+	vec2 centered = SCREEN_UV * 2.0 - 1.0;
+	float r2 = dot(centered, centered);
+	centered *= 1.0 + r2 * 0.055 + r2 * r2 * 0.02;
+	vec2 uv = centered * 0.5 + 0.5;
+	uv = clamp(uv, vec2(0.001), vec2(0.999));
+	float wobble = sin(uv.y * 8.0 + TIME * 1.7) * 0.0014;
 	uv.x += wobble;
 	float chroma = 0.0022;
 	float r = texture(screen_texture, uv + vec2(chroma, 0.0)).r;

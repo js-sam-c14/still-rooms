@@ -21,10 +21,17 @@ var _objective: Label
 var _note_label: Label
 var _hurt: ColorRect
 var _win: CanvasLayer
+var _death: CanvasLayer
+var _scare: CanvasLayer
+var _map: Control
+var _scare_tex: TextureRect
+var _scare_left := 0.0
 var _rooms: Node
+var _dead := false
 
 
 func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_build_environment()
 	var rooms := Node3D.new()
 	rooms.set_script(load("res://scripts/rooms.gd"))
@@ -36,10 +43,19 @@ func _ready() -> void:
 		rooms.connect("escaped", _on_escaped)
 	if rooms.has_signal("jolted"):
 		rooms.connect("jolted", _on_jolted)
+	if rooms.has_signal("died"):
+		rooms.connect("died", _on_died)
+	if rooms.has_signal("startled"):
+		rooms.connect("startled", _on_startled)
+	rooms.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_player = _make_player()
 	_player.position = spawn
 	_player.level = rooms
 	add_child(_player)
+	_player.process_mode = Node.PROCESS_MODE_PAUSABLE
+	var audio := get_node_or_null("Audio")
+	if audio:
+		audio.process_mode = Node.PROCESS_MODE_PAUSABLE
 	rooms.bind_player(_player)
 	var gun: Node3D = _world_pistol()
 	var spot: Vector3 = rooms.gun_point
@@ -53,6 +69,8 @@ func _ready() -> void:
 	_player.note_changed.connect(_on_note)
 	_player.hit_marked.connect(_on_hit)
 	_build_hud()
+	_build_map()
+	_build_scare()
 	_build_title()
 	_build_pause()
 
@@ -73,6 +91,13 @@ func _process(delta: float) -> void:
 		_batt_fill.color = Color(0.96, 0.9, 0.68) if _player.light_on else Color(0.42, 0.38, 0.28)
 	if _rooms and _objective:
 		_objective.text = str(_rooms.objective)
+	if _scare_left > 0.0 and not _dead:
+		_scare_left = maxf(_scare_left - delta, 0.0)
+		if _scare_tex:
+			_scare_tex.modulate.a = clampf(_scare_left / 0.18, 0.0, 1.0)
+			_scare.visible = _scare_left > 0.0
+	if _map:
+		_map.queue_redraw()
 
 
 func _build_environment() -> void:
@@ -408,7 +433,7 @@ func _build_hud() -> void:
 	_stam_fill = _meter(root, 118.0, "SPRINT", Color(0.86, 0.78, 0.55), 240.0, 16.0, 18)
 	_batt_fill = _meter(root, 58.0, "LIGHT", Color(0.42, 0.38, 0.28), 120.0, 6.0, 11)
 	_objective = Label.new()
-	_objective.text = "Find the brass key"
+	_objective.text = "Find the keys (0/3)"
 	_objective.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_objective.set_anchors_preset(Control.PRESET_CENTER_TOP)
 	_objective.offset_left = -240
@@ -501,9 +526,9 @@ func _build_title() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	panel.offset_left = 48
-	panel.offset_top = -160
-	panel.offset_right = 460
-	panel.offset_bottom = 170
+	panel.offset_top = -190
+	panel.offset_right = 480
+	panel.offset_bottom = 210
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.05, 0.055, 0.9)
 	style.border_color = Color(0.45, 0.42, 0.36)
@@ -525,7 +550,7 @@ func _build_title() -> void:
 	title.add_theme_color_override("font_color", Color("f2efe8"))
 	box.add_child(title)
 	var blurb := Label.new()
-	blurb.text = "Find the key. Reach the exit. Don't let the dark walk."
+	blurb.text = "Find three keys. Fit them in the locks. Don't let the dark walk."
 	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	blurb.add_theme_color_override("font_color", Color("e7e2d8"))
 	box.add_child(blurb)
@@ -534,8 +559,13 @@ func _build_title() -> void:
 	enter.custom_minimum_size = Vector2(140, 40)
 	enter.pressed.connect(_enter)
 	box.add_child(enter)
+	var quit := Button.new()
+	quit.text = "Quit"
+	quit.custom_minimum_size = Vector2(140, 36)
+	quit.pressed.connect(_quit)
+	box.add_child(quit)
 	var keys := Label.new()
-	keys.text = "WASD   Shift run   F light   RMB aim   E use\nPistol and rounds are on the desk. Find the key, then the green EXIT."
+	keys.text = "WASD   Shift run   F light   RMB aim   E use\nPistol and rounds are on the desk. Three keys, three locks, then the green EXIT."
 	keys.add_theme_color_override("font_color", Color("9a9488"))
 	keys.add_theme_font_size_override("font_size", 13)
 	box.add_child(keys)
@@ -545,6 +575,7 @@ func _build_pause() -> void:
 	_pause = CanvasLayer.new()
 	_pause.layer = 45
 	_pause.visible = false
+	_pause.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_pause)
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.45)
@@ -552,10 +583,10 @@ func _build_pause() -> void:
 	_pause.add_child(dim)
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -120
-	panel.offset_top = -70
-	panel.offset_right = 120
-	panel.offset_bottom = 70
+	panel.offset_left = -140
+	panel.offset_top = -130
+	panel.offset_right = 140
+	panel.offset_bottom = 130
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.05, 0.055, 0.92)
 	style.border_color = Color(0.45, 0.42, 0.36)
@@ -565,16 +596,16 @@ func _build_pause() -> void:
 	_pause.add_child(panel)
 	var box := VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_theme_constant_override("separation", 8)
 	panel.add_child(box)
 	var label := Label.new()
 	label.text = "PAUSED"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_color_override("font_color", Color("f2efe8"))
 	box.add_child(label)
-	var resume := Button.new()
-	resume.text = "Resume"
-	resume.pressed.connect(func() -> void: _set_paused(false))
-	box.add_child(resume)
+	box.add_child(_menu_button("Resume", func() -> void: _set_paused(false)))
+	box.add_child(_menu_button("Restart", _restart))
+	box.add_child(_menu_button("Quit", _quit))
 
 
 func _enter() -> void:
@@ -590,10 +621,12 @@ func _enter() -> void:
 
 
 func _set_paused(on: bool) -> void:
+	if _dead or not _playing:
+		return
 	_paused = on
 	_pause.visible = on
 	_player.active = not on
-	get_tree().paused = false
+	get_tree().paused = on
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
 
 
@@ -622,17 +655,22 @@ func _on_jolted() -> void:
 
 func _on_escaped() -> void:
 	_playing = false
+	_paused = false
+	if _pause:
+		_pause.visible = false
 	if _player:
 		_player.active = false
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if _win == null:
 		_build_win()
 	_win.visible = true
+	get_tree().paused = true
 
 
 func _build_win() -> void:
 	_win = CanvasLayer.new()
 	_win.layer = 50
+	_win.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(_win)
 	var dim := ColorRect.new()
 	dim.color = Color(0.02, 0.03, 0.02, 0.72)
@@ -640,10 +678,10 @@ func _build_win() -> void:
 	_win.add_child(dim)
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -240
-	panel.offset_top = -110
-	panel.offset_right = 240
-	panel.offset_bottom = 110
+	panel.offset_left = -260
+	panel.offset_top = -150
+	panel.offset_right = 260
+	panel.offset_bottom = 150
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.06, 0.045, 0.94)
 	style.border_color = Color(0.45, 0.7, 0.42)
@@ -661,11 +699,17 @@ func _build_win() -> void:
 	title.add_theme_color_override("font_color", Color(0.78, 1.0, 0.74))
 	box.add_child(title)
 	var line := Label.new()
-	line.text = "The key turned. The rooms keep their lights. You do not have to."
+	line.text = "The last lock turned. The rooms keep their lights. You do not have to."
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	line.add_theme_color_override("font_color", Color("e7e2d8"))
 	box.add_child(line)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	row.add_child(_menu_button("Restart", _restart))
+	row.add_child(_menu_button("Quit", _quit))
 
 
 func _on_hit() -> void:
@@ -673,6 +717,218 @@ func _on_hit() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _playing and event.is_action_pressed("pause"):
+	if _playing and not _dead and event.is_action_pressed("pause"):
 		_set_paused(not _paused)
 		get_viewport().set_input_as_handled()
+
+
+func _build_map() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 22
+	add_child(layer)
+	var view := MapView.new()
+	view.rooms = _rooms
+	view.player = _player
+	view.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	view.offset_left = -188
+	view.offset_top = 16
+	view.offset_right = -16
+	view.offset_bottom = 188
+	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(view)
+	_map = view
+
+
+func _build_scare() -> void:
+	_scare = CanvasLayer.new()
+	_scare.layer = 48
+	_scare.visible = false
+	_scare.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_scare)
+	_scare_tex = TextureRect.new()
+	_scare_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_scare_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_scare_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	_scare_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var tex := _load_scare()
+	if tex:
+		_scare_tex.texture = tex
+	_scare.add_child(_scare_tex)
+
+
+func _load_scare() -> Texture2D:
+	var bytes := FileAccess.get_file_as_bytes("res://assets/scare.jpg")
+	if bytes.is_empty():
+		return null
+	var img := Image.new()
+	if img.load_jpg_from_buffer(bytes) != OK:
+		return null
+	return ImageTexture.create_from_image(img)
+
+
+func _on_startled() -> void:
+	if _dead or not _playing:
+		return
+	var audio := get_node_or_null("Audio")
+	if audio and audio.has_method("shock"):
+		audio.call("shock")
+	if _scare == null or _scare_tex == null:
+		return
+	_scare.visible = true
+	_scare_tex.modulate.a = 1.0
+	_scare_left = 0.18
+
+
+func _on_died() -> void:
+	if _dead:
+		return
+	_dead = true
+	_playing = false
+	_paused = false
+	if _pause:
+		_pause.visible = false
+	if _player:
+		_player.active = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	var audio := get_node_or_null("Audio")
+	if audio and audio.has_method("scream"):
+		audio.call("scream")
+	if _scare and _scare_tex:
+		_scare.visible = true
+		_scare_tex.modulate.a = 1.0
+		_scare_left = 0.0
+	await get_tree().create_timer(1.2).timeout
+	if _scare:
+		_scare.visible = false
+	_build_death()
+	get_tree().paused = true
+
+
+func _build_death() -> void:
+	if _death:
+		_death.visible = true
+		return
+	_death = CanvasLayer.new()
+	_death.layer = 55
+	_death.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(_death)
+	var dim := ColorRect.new()
+	dim.color = Color(0.05, 0.0, 0.0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_death.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -240
+	panel.offset_top = -120
+	panel.offset_right = 240
+	panel.offset_bottom = 120
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.06, 0.03, 0.03, 0.94)
+	style.border_color = Color(0.7, 0.28, 0.24)
+	style.set_border_width_all(1)
+	style.set_content_margin_all(22)
+	panel.add_theme_stylebox_override("panel", style)
+	_death.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var title := Label.new()
+	title.text = "It got you"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_color_override("font_color", Color(1.0, 0.55, 0.48))
+	box.add_child(title)
+	var line := Label.new()
+	line.text = "The lights come back. You can too."
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.add_theme_color_override("font_color", Color("e7e2d8"))
+	box.add_child(line)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 12)
+	box.add_child(row)
+	row.add_child(_menu_button("Restart", _restart))
+	row.add_child(_menu_button("Quit", _quit))
+
+
+func _menu_button(text: String, cb: Callable) -> Button:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(140, 36)
+	button.pressed.connect(cb)
+	return button
+
+
+func _restart() -> void:
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	get_tree().reload_current_scene()
+
+
+func _quit() -> void:
+	get_tree().quit()
+
+
+class MapView extends Control:
+	var rooms: Node
+	var player: Node3D
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.035, 0.03, 0.72))
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0.45, 0.4, 0.32, 0.9), false, 1.0)
+		if rooms == null or not rooms.has_method("map_rects"):
+			return
+		var rects: Array = rooms.call("map_rects")
+		if rects.is_empty():
+			return
+		var min_x := 1.0e9
+		var max_x := -1.0e9
+		var min_z := 1.0e9
+		var max_z := -1.0e9
+		for room in rects:
+			min_x = minf(min_x, float(room.min_x))
+			max_x = maxf(max_x, float(room.max_x))
+			min_z = minf(min_z, float(room.min_z))
+			max_z = maxf(max_z, float(room.max_z))
+		var span := maxf(max_x - min_x, max_z - min_z)
+		span = maxf(span, 1.0)
+		var pad := 10.0
+		var box := minf(size.x, size.y) - pad * 2.0
+		var origin := Vector2((size.x - box) * 0.5, (size.y - box) * 0.5)
+		for room in rects:
+			var p := _pt(float(room.min_x), float(room.min_z), min_x, min_z, span, pad, box, origin)
+			var q := _pt(float(room.max_x), float(room.max_z), min_x, min_z, span, pad, box, origin)
+			var rect := Rect2(p, q - p)
+			var fill := Color(0.28, 0.25, 0.2, 0.9)
+			if str(room.kind) == "exit":
+				fill = Color(0.22, 0.42, 0.26, 0.95)
+			elif str(room.kind) == "hall":
+				fill = Color(0.2, 0.18, 0.15, 0.9)
+			draw_rect(rect, fill)
+			draw_rect(rect, Color(0.08, 0.07, 0.06, 0.8), false, 1.0)
+		if rooms.has_method("map_keys"):
+			for spot in rooms.call("map_keys"):
+				if spot is Vector3:
+					var k: Vector2 = _pt(spot.x, spot.z, min_x, min_z, span, pad, box, origin)
+					draw_circle(k, 3.0, Color(0.93, 0.75, 0.28))
+		if rooms.has_method("map_threat"):
+			var threat: Vector3 = rooms.call("map_threat")
+			if threat.x < 9000.0:
+				var e := _pt(threat.x, threat.z, min_x, min_z, span, pad, box, origin)
+				draw_circle(e, 3.5, Color(0.9, 0.2, 0.16))
+		if player:
+			var yaw := float(player.rotation.y)
+			var at := _pt(player.global_position.x, player.global_position.z, min_x, min_z, span, pad, box, origin)
+			var dir := Vector2(-sin(yaw), -cos(yaw))
+			if dir.length_squared() < 0.001:
+				dir = Vector2(0, -1)
+			dir = dir.normalized()
+			var side := Vector2(-dir.y, dir.x)
+			draw_colored_polygon(PackedVector2Array([
+				at + dir * 7.0,
+				at - dir * 4.5 + side * 4.0,
+				at - dir * 4.5 - side * 4.0,
+			]), Color(0.95, 0.92, 0.84))
+
+	func _pt(x: float, z: float, min_x: float, min_z: float, span: float, pad: float, box: float, origin: Vector2) -> Vector2:
+		return origin + Vector2(pad + (x - min_x) / span * box, pad + (z - min_z) / span * box)
