@@ -1,0 +1,569 @@
+extends Node3D
+## Greybox hall. The systems live on the player; this only builds the rooms.
+
+const H := 3.05
+const NOTE := "The lights stay on if someone is still walking. You have been walking for a while."
+
+var _player
+var _door: StaticBody3D
+var _door_base_y := 0.0
+var _playing := false
+var _paused := false
+
+var _title: CanvasLayer
+var _pause: CanvasLayer
+var _prompt: Label
+var _ammo: Label
+var _note: PanelContainer
+var _hit: ColorRect
+
+
+func _ready() -> void:
+	_build_environment()
+	_build_shell()
+	var solids := _solids()
+	var door_body: StaticBody3D = null
+	var crate_body: StaticBody3D = null
+	for box in solids:
+		var body := _solid(box)
+		add_child(body)
+		if box.id == "door":
+			door_body = body
+			_door = body
+			_door_base_y = body.position.y
+		elif box.id == "crate":
+			crate_body = body
+	_player = _make_player()
+	add_child(_player)
+	_player.door_body = door_body
+	_player.crate_body = crate_body
+	_player.world_gun = _world_pistol()
+	add_child(_player.world_gun)
+	var lamp := _lamp()
+	add_child(lamp)
+	_player.lamp_mat = lamp.get_node("Shade").material_override
+	_player.lamp_light = lamp.get_node("Light")
+	_player.start_light = $StartLight
+	_player.prompt_changed.connect(_on_prompt)
+	_player.ammo_changed.connect(_on_ammo)
+	_player.note_changed.connect(_on_note)
+	_player.hit_marked.connect(_on_hit)
+	add_child(_note_mesh())
+	_add_interact("gun", "Take the pistol", -1.0, 1.85, 2.75, 0.86, 1.35, 3.25, 4.15)
+	_add_interact("door", "Open the door", -1.0, -1.15, 1.15, 0.2, 2.4, -1.7, -1.05)
+	_add_interact("note", "Read the note", -1.0, -4.72, -4.28, 1.05, 1.75, 1.7, 2.6)
+	_add_interact("lamp", "Flick the lamp", -1.0, 4.05, 4.55, 1.1, 1.75, 0.7, 1.6)
+	_add_figure("Left", Vector3(-1.7, 0.0, -18.2))
+	_add_figure("Right", Vector3(2.15, 0.0, -20.4))
+	_build_hud()
+	_build_title()
+	_build_pause()
+
+
+func _process(delta: float) -> void:
+	if _door and _player:
+		var target := 2.4 if _player.door_open else 0.0
+		_door.position.y = lerpf(_door.position.y, _door_base_y + target, 1.0 - exp(-5.0 * delta))
+	if _hit and _hit.modulate.a > 0.0:
+		_hit.modulate.a = maxf(_hit.modulate.a - delta * 4.0, 0.0)
+
+
+func _build_environment() -> void:
+	var world_env := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("07080a")
+	env.fog_enabled = true
+	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	env.fog_density = 0.042
+	env.fog_light_color = Color("07080a")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("9aa3b0")
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_exposure = 0.72
+	world_env.environment = env
+	add_child(world_env)
+	var hemi := DirectionalLight3D.new()
+	hemi.rotation_degrees = Vector3(-55, 20, 0)
+	hemi.light_color = Color("b7c4d6")
+	hemi.light_energy = 0.35
+	hemi.shadow_enabled = false
+	add_child(hemi)
+	_omni("StartLight", Vector3(0.2, 2.45, 3.4), 1.5, 16.0)
+	_omni("HallLight", Vector3(0, 2.5, -7.6), 1.7, 18.0)
+	_omni("FarLight", Vector3(0.2, 2.4, -18.2), 1.45, 18.0)
+
+
+func _omni(node_name: String, at: Vector3, energy: float, reach: float) -> void:
+	var light := OmniLight3D.new()
+	light.name = node_name
+	light.position = at
+	light.light_color = Color("d5e0f0")
+	light.light_energy = energy
+	light.omni_range = reach
+	light.omni_attenuation = 1.6
+	light.shadow_enabled = false
+	add_child(light)
+
+
+func _build_shell() -> void:
+	var floor_mat := _mat(Color("4a4844"), 0.96, 0.01)
+	var ceil_mat := _mat(Color("3a3835"), 0.94, 0.02)
+	_visual_box(Vector3(13.4, 0.08, 31.6), Vector3(0, -0.04, -6.9), floor_mat)
+	_visual_box(Vector3(13.4, 0.08, 31.6), Vector3(0, 3.09, -6.9), ceil_mat)
+	var floor_body := StaticBody3D.new()
+	floor_body.collision_layer = 1
+	var floor_shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(14.0, 0.4, 32.0)
+	floor_shape.shape = box
+	floor_body.add_child(floor_shape)
+	floor_body.position = Vector3(0, -0.2, -6.9)
+	add_child(floor_body)
+	var ceil_body := StaticBody3D.new()
+	ceil_body.collision_layer = 1
+	var ceil_shape := CollisionShape3D.new()
+	var cbox := BoxShape3D.new()
+	cbox.size = Vector3(14.0, 0.3, 32.0)
+	ceil_shape.shape = cbox
+	ceil_body.add_child(ceil_shape)
+	ceil_body.position = Vector3(0, 3.2, -6.9)
+	add_child(ceil_body)
+
+
+func _solids() -> Array:
+	return [
+		_aabb("south", -5.1, 5.1, 8.2, 8.7),
+		_aabb("west", -5.1, -4.6, -1.5, 8.7),
+		_aabb("east", 4.6, 5.1, -1.5, 8.7),
+		_aabb("north_l", -5.1, -1.05, -1.5, -1.05),
+		_aabb("north_r", 1.05, 5.1, -1.5, -1.05),
+		_aabb("door", -1.05, 1.05, -1.42, -1.12, 0.0, 2.55),
+		_aabb("hall_w", -1.85, -1.35, -14.2, -1.05),
+		_aabb("hall_e", 1.35, 1.85, -14.2, -1.05),
+		_aabb("far_s_l", -6.5, -1.35, -14.55, -14.05),
+		_aabb("far_s_r", 1.35, 6.5, -14.55, -14.05),
+		_aabb("far_w", -6.5, -6.0, -22.5, -14.05),
+		_aabb("far_e", 6.0, 6.5, -22.5, -14.05),
+		_aabb("far_n", -6.5, 6.5, -22.5, -22.0),
+		_aabb("crate", 1.7, 2.9, 3.1, 4.3, 0.0, 0.86),
+	]
+
+
+func _aabb(id: String, min_x: float, max_x: float, min_z: float, max_z: float, min_y: float = 0.0, max_y: float = H) -> Dictionary:
+	return {
+		"id": id,
+		"min_x": min_x, "max_x": max_x,
+		"min_y": min_y, "max_y": max_y,
+		"min_z": min_z, "max_z": max_z,
+	}
+
+
+func _solid(box: Dictionary) -> StaticBody3D:
+	var size := Vector3(box.max_x - box.min_x, box.max_y - box.min_y, box.max_z - box.min_z)
+	var center := Vector3(
+		(box.min_x + box.max_x) * 0.5,
+		(box.min_y + box.max_y) * 0.5,
+		(box.min_z + box.max_z) * 0.5
+	)
+	var id: String = box.id
+	var mat: StandardMaterial3D
+	if id == "door":
+		mat = _mat(Color("6a5e52"), 0.78, 0.05)
+	elif id == "crate":
+		mat = _mat(Color("5c4636"), 0.84, 0.04)
+	elif id.begins_with("hall") or id.begins_with("far"):
+		mat = _mat(Color("62605b"), 0.9, 0.03)
+	else:
+		mat = _mat(Color("6f6c67"), 0.92, 0.02)
+	var body := StaticBody3D.new()
+	body.name = id
+	body.collision_layer = 1
+	body.collision_mask = 1
+	var mesh_inst := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_inst.mesh = mesh
+	mesh_inst.material_override = mat
+	body.add_child(mesh_inst)
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	body.add_child(col)
+	body.position = center
+	return body
+
+
+func _visual_box(size: Vector3, at: Vector3, mat: Material) -> void:
+	var mesh_inst := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_inst.mesh = mesh
+	mesh_inst.material_override = mat
+	mesh_inst.position = at
+	add_child(mesh_inst)
+
+
+func _note_mesh() -> MeshInstance3D:
+	var mesh_inst := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.02, 0.28, 0.2)
+	mesh_inst.mesh = mesh
+	mesh_inst.material_override = _mat(Color("d9d3c4"), 0.7, 0.0)
+	mesh_inst.position = Vector3(-4.55, 1.4, 2.15)
+	return mesh_inst
+
+
+func _lamp() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Lamp"
+	root.position = Vector3(4.48, 1.22, 1.15)
+	var dark := _mat(Color("62605b"), 0.9, 0.03)
+	_child_box(root, "Base", Vector3(0.16, 0.08, 0.16), Vector3.ZERO, dark)
+	_child_box(root, "Stem", Vector3(0.04, 0.28, 0.04), Vector3(0, 0.16, 0), dark)
+	var shade_mat := _mat(Color("c8b48a"), 0.45, 0.15)
+	shade_mat.emission_enabled = true
+	shade_mat.emission = Color("c9b48a")
+	shade_mat.emission_energy_multiplier = 0.15
+	_child_box(root, "Shade", Vector3(0.22, 0.12, 0.22), Vector3(0, 0.32, 0), shade_mat)
+	var light := OmniLight3D.new()
+	light.name = "Light"
+	light.position = Vector3(0, 0.4, -0.2)
+	light.light_color = Color("e6d2a8")
+	light.light_energy = 0.15
+	light.omni_range = 8.0
+	root.add_child(light)
+	return root
+
+
+func _world_pistol() -> Node3D:
+	var gun: Node3D = _player._make_pistol(false)
+	gun.name = "WorldPistol"
+	gun.position = Vector3(2.3, 0.98, 3.7)
+	gun.rotation = Vector3(0.05, 0.9, 0.18)
+	return gun
+
+
+func _add_figure(node_name: String, at: Vector3) -> void:
+	var body := StaticBody3D.new()
+	body.set_script(load("res://scripts/figure.gd"))
+	body.name = node_name
+	body.position = at
+	body.collision_layer = 1
+	body.collision_mask = 1
+	var limb := _mat(Color("222428"), 0.82, 0.04)
+	var torso := _mat(Color("2a2c31"), 0.78, 0.04)
+	var skin := _mat(Color("d9d0c2"), 0.52, 0.02)
+	var mats: Array[StandardMaterial3D] = []
+	_fig_part(body, Vector3(0.16, 0.46, 0.16), Vector3(-0.1, 0.23, 0), limb, mats)
+	_fig_part(body, Vector3(0.16, 0.46, 0.16), Vector3(0.1, 0.23, 0), limb, mats)
+	_fig_part(body, Vector3(0.4, 0.28, 0.2), Vector3(0, 0.58, 0), torso, mats)
+	_fig_part(body, Vector3(0.46, 0.42, 0.22), Vector3(0, 0.92, 0), torso, mats)
+	_fig_part(body, Vector3(0.12, 0.46, 0.12), Vector3(-0.3, 1.02, 0), limb, mats)
+	_fig_part(body, Vector3(0.12, 0.46, 0.12), Vector3(0.3, 1.02, 0), limb, mats)
+	_fig_part(body, Vector3(0.1, 0.08, 0.1), Vector3(0, 1.18, 0), skin, mats)
+	_fig_part(body, Vector3(0.22, 0.26, 0.2), Vector3(0, 1.38, 0), skin, mats)
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(0.62, 1.78, 0.42)
+	col.shape = shape
+	col.position = Vector3(0, 0.89, 0)
+	body.add_child(col)
+	add_child(body)
+	body.mats = mats
+
+
+func _fig_part(parent: Node3D, size: Vector3, at: Vector3, mat: StandardMaterial3D, mats: Array[StandardMaterial3D]) -> void:
+	var own := mat.duplicate() as StandardMaterial3D
+	mats.append(own)
+	_child_box(parent, "Part", size, at, own)
+
+
+func _child_box(parent: Node3D, node_name: String, size: Vector3, at: Vector3, mat: Material) -> MeshInstance3D:
+	var mesh_inst := MeshInstance3D.new()
+	mesh_inst.name = node_name
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_inst.mesh = mesh
+	mesh_inst.material_override = mat
+	mesh_inst.position = at
+	parent.add_child(mesh_inst)
+	return mesh_inst
+
+
+func _add_interact(kind: String, label: String, _pad: float, min_x: float, max_x: float, min_y: float, max_y: float, min_z: float, max_z: float) -> void:
+	var area := Area3D.new()
+	area.name = "Use_" + kind
+	area.collision_layer = 4
+	area.collision_mask = 0
+	area.monitorable = true
+	area.monitoring = false
+	area.set_meta("kind", kind)
+	area.set_meta("label", label)
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(max_x - min_x, max_y - min_y, max_z - min_z)
+	col.shape = shape
+	area.add_child(col)
+	area.position = Vector3((min_x + max_x) * 0.5, (min_y + max_y) * 0.5, (min_z + max_z) * 0.5)
+	add_child(area)
+
+
+func _make_player() -> CharacterBody3D:
+	var body := CharacterBody3D.new()
+	body.set_script(load("res://scripts/player.gd"))
+	body.name = "Player"
+	body.position = Vector3(0.0, 0.05, 5.2)
+	return body
+
+
+func _mat(color: Color, rough: float, metal: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.roughness = rough
+	mat.metallic = metal
+	return mat
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(root)
+	_prompt = Label.new()
+	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_prompt.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_prompt.offset_top = -92
+	_prompt.offset_bottom = -60
+	_prompt.offset_left = -220
+	_prompt.offset_right = 220
+	_prompt.add_theme_font_size_override("font_size", 18)
+	_prompt.add_theme_color_override("font_color", Color("e7e2d8"))
+	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_prompt)
+	_ammo = Label.new()
+	_ammo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	_ammo.offset_left = -220
+	_ammo.offset_top = -72
+	_ammo.offset_right = -28
+	_ammo.offset_bottom = -28
+	_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_ammo.add_theme_font_size_override("font_size", 22)
+	_ammo.add_theme_color_override("font_color", Color("e7e2d8"))
+	_ammo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_ammo)
+	_crosshair(root)
+	_hit = ColorRect.new()
+	_hit.color = Color(1, 1, 1, 1)
+	_hit.set_anchors_preset(Control.PRESET_CENTER)
+	_hit.offset_left = -8
+	_hit.offset_top = -1
+	_hit.offset_right = 8
+	_hit.offset_bottom = 1
+	_hit.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hit.modulate.a = 0.0
+	root.add_child(_hit)
+	var hit_v := ColorRect.new()
+	hit_v.color = Color(1, 1, 1, 1)
+	hit_v.set_anchors_preset(Control.PRESET_CENTER)
+	hit_v.offset_left = -1
+	hit_v.offset_top = -8
+	hit_v.offset_right = 1
+	hit_v.offset_bottom = 8
+	hit_v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hit.add_child(hit_v)
+	_note = PanelContainer.new()
+	_note.set_anchors_preset(Control.PRESET_CENTER)
+	_note.offset_left = -220
+	_note.offset_top = -90
+	_note.offset_right = 220
+	_note.offset_bottom = 90
+	_note.visible = false
+	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.04, 0.04, 0.045, 0.88)
+	style.border_color = Color(0.55, 0.5, 0.42, 0.7)
+	style.set_border_width_all(1)
+	style.set_content_margin_all(18)
+	_note.add_theme_stylebox_override("panel", style)
+	var note_label := Label.new()
+	note_label.text = "NOTE\n\n" + NOTE + "\n\nE"
+	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	note_label.add_theme_color_override("font_color", Color("e7e2d8"))
+	_note.add_child(note_label)
+	root.add_child(_note)
+	var vhs_layer := CanvasLayer.new()
+	vhs_layer.layer = 8
+	add_child(vhs_layer)
+	var vhs := ColorRect.new()
+	vhs.set_anchors_preset(Control.PRESET_FULL_RECT)
+	vhs.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var shader_mat := ShaderMaterial.new()
+	shader_mat.shader = load("res://shaders/vhs.gdshader")
+	vhs.material = shader_mat
+	vhs_layer.add_child(vhs)
+
+
+func _crosshair(root: Control) -> void:
+	var c := Control.new()
+	c.set_anchors_preset(Control.PRESET_CENTER)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(c)
+	var dot := ColorRect.new()
+	dot.color = Color(0.91, 0.89, 0.84, 0.9)
+	dot.offset_left = -1
+	dot.offset_top = -1
+	dot.offset_right = 1
+	dot.offset_bottom = 1
+	dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_child(dot)
+	for arm in [Vector2(0, -10), Vector2(0, 5), Vector2(-10, 0), Vector2(5, 0)]:
+		var rect := ColorRect.new()
+		rect.color = Color(0.91, 0.89, 0.84, 0.75)
+		rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if arm.x == 0:
+			rect.offset_left = -1
+			rect.offset_right = 1
+			rect.offset_top = arm.y
+			rect.offset_bottom = arm.y + 6
+		else:
+			rect.offset_top = -1
+			rect.offset_bottom = 1
+			rect.offset_left = arm.x
+			rect.offset_right = arm.x + 6
+		c.add_child(rect)
+
+
+func _build_title() -> void:
+	_title = CanvasLayer.new()
+	_title.layer = 40
+	add_child(_title)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.35)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_title.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER_LEFT)
+	panel.offset_left = 48
+	panel.offset_top = -160
+	panel.offset_right = 460
+	panel.offset_bottom = 170
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.05, 0.055, 0.9)
+	style.border_color = Color(0.45, 0.42, 0.36)
+	style.set_border_width_all(1)
+	style.set_content_margin_all(22)
+	panel.add_theme_stylebox_override("panel", style)
+	_title.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var kicker := Label.new()
+	kicker.text = "SYSTEMS"
+	kicker.add_theme_color_override("font_color", Color("9a9488"))
+	kicker.add_theme_font_size_override("font_size", 12)
+	box.add_child(kicker)
+	var title := Label.new()
+	title.text = "Still Rooms"
+	title.add_theme_font_size_override("font_size", 48)
+	title.add_theme_color_override("font_color", Color("f2efe8"))
+	box.add_child(title)
+	var blurb := Label.new()
+	blurb.text = "Empty halls. Your breath. A pistol, if you take it."
+	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	blurb.add_theme_color_override("font_color", Color("e7e2d8"))
+	box.add_child(blurb)
+	var enter := Button.new()
+	enter.text = "Enter"
+	enter.custom_minimum_size = Vector2(140, 40)
+	enter.pressed.connect(_enter)
+	box.add_child(enter)
+	var keys := Label.new()
+	keys.text = "WASD   Shift run   Ctrl crouch   Space hop\nmouse look   E use   click fire   R reload   Esc pause"
+	keys.add_theme_color_override("font_color", Color("9a9488"))
+	keys.add_theme_font_size_override("font_size", 13)
+	box.add_child(keys)
+
+
+func _build_pause() -> void:
+	_pause = CanvasLayer.new()
+	_pause.layer = 45
+	_pause.visible = false
+	add_child(_pause)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.45)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_pause.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -120
+	panel.offset_top = -70
+	panel.offset_right = 120
+	panel.offset_bottom = 70
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.05, 0.055, 0.92)
+	style.border_color = Color(0.45, 0.42, 0.36)
+	style.set_border_width_all(1)
+	style.set_content_margin_all(18)
+	panel.add_theme_stylebox_override("panel", style)
+	_pause.add_child(panel)
+	var box := VBoxContainer.new()
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	panel.add_child(box)
+	var label := Label.new()
+	label.text = "PAUSED"
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.add_theme_color_override("font_color", Color("f2efe8"))
+	box.add_child(label)
+	var resume := Button.new()
+	resume.text = "Resume"
+	resume.pressed.connect(func() -> void: _set_paused(false))
+	box.add_child(resume)
+
+
+func _enter() -> void:
+	_playing = true
+	_player.active = true
+	_title.visible = false
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	var audio := get_node("Audio")
+	audio.add_to_group("audio")
+	if audio.has_method("start"):
+		audio.start()
+	_player._audio = audio
+
+
+func _set_paused(on: bool) -> void:
+	_paused = on
+	_pause.visible = on
+	_player.active = not on
+	get_tree().paused = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+
+
+func _on_prompt(text: String) -> void:
+	_prompt.text = text
+
+
+func _on_ammo(text: String, show: bool) -> void:
+	_ammo.text = text
+	_ammo.visible = show
+
+
+func _on_note(open: bool) -> void:
+	_note.visible = open
+
+
+func _on_hit() -> void:
+	_hit.modulate.a = 1.0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _playing and event.is_action_pressed("pause"):
+		_set_paused(not _paused)
+		get_viewport().set_input_as_handled()
