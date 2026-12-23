@@ -58,6 +58,10 @@ var sway_y := 0.0
 var note_open := false
 var door_open := false
 var lamp_on := false
+var stamina := 100.0
+var stamina_lock := false
+var battery := 80.0
+var light_on := false
 
 var door_body: StaticBody3D
 var crate_body: StaticBody3D
@@ -72,6 +76,7 @@ var _view: Node3D
 var _flash: Node3D
 var _flash_light: OmniLight3D
 var _muzzle: Marker3D
+var _torch: SpotLight3D
 var _flash_t := 0.0
 var _audio: Node
 var _prompt := ""
@@ -103,6 +108,16 @@ func _ready() -> void:
 	_flash = _view.get_node("Flash") as Node3D
 	_flash_light = _view.get_node("Flash/Light") as OmniLight3D
 	_muzzle = _view.get_node("Muzzle") as Marker3D
+	_torch = SpotLight3D.new()
+	_torch.name = "Torch"
+	_torch.light_color = Color(1.0, 0.93, 0.78)
+	_torch.light_energy = 0.0
+	_torch.spot_range = 18.0
+	_torch.spot_angle = 24.0
+	_torch.spot_attenuation = 0.55
+	_torch.shadow_enabled = true
+	_torch.position = Vector3(0.06, -0.05, -0.08)
+	_cam.add_child(_torch)
 	_audio = get_tree().get_first_node_in_group("audio")
 	_bind_inputs()
 
@@ -124,6 +139,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_try_fire()
 	if event.is_action_pressed("reload"):
 		_try_reload()
+	if event.is_action_pressed("light"):
+		_toggle_light()
 
 
 func _physics_process(delta: float) -> void:
@@ -142,7 +159,14 @@ func _physics_process(delta: float) -> void:
 	var eye_target := EYE_CROUCH if crouching else EYE_STAND
 	eye += (eye_target - eye) * (1.0 - exp(-10.0 * delta))
 
-	sprinting = Input.is_action_pressed("sprint") and not crouching and has_wish and is_on_floor() and aim_blend < 0.35
+	var want_sprint := Input.is_action_pressed("sprint") and not crouching and has_wish and is_on_floor() and aim_blend < 0.35
+	if stamina <= 0.5:
+		stamina_lock = true
+	if stamina_lock:
+		want_sprint = false
+		if stamina >= 32.0:
+			stamina_lock = false
+	sprinting = want_sprint
 	var max_speed := CROUCH_SPEED if crouching else (SPRINT if sprinting else WALK)
 	if aim_blend > 0.2:
 		max_speed *= lerpf(1.0, 0.72, aim_blend)
@@ -153,6 +177,18 @@ func _physics_process(delta: float) -> void:
 	var blend := 1.0 - exp(-rate * delta)
 	velocity.x = lerpf(velocity.x, target.x, blend)
 	velocity.z = lerpf(velocity.z, target.z, blend)
+	if sprinting:
+		stamina = maxf(stamina - 36.0 * delta, 0.0)
+	else:
+		stamina = minf(stamina + 14.0 * delta, 100.0)
+	if light_on:
+		battery = maxf(battery - 6.2 * delta, 0.0)
+		if battery <= 0.0:
+			light_on = false
+	else:
+		battery = minf(battery + 2.1 * delta, 100.0)
+	if _torch:
+		_torch.light_energy = 6.4 if light_on and battery > 0.0 else 0.0
 
 	if Input.is_action_just_pressed("jump") and (is_on_floor() or coyote > 0.0) and velocity.y <= 0.15:
 		velocity.y = JUMP_V
@@ -253,6 +289,14 @@ func _physics_process(delta: float) -> void:
 	_notice()
 	_update_note()
 	_refresh_prompt()
+
+
+func _toggle_light() -> void:
+	if not light_on and battery < 6.0:
+		return
+	light_on = not light_on
+	if _audio and _audio.has_method("interact"):
+		_audio.interact()
 
 
 func _wish_dir() -> Vector3:
@@ -603,6 +647,7 @@ func _bind_inputs() -> void:
 	_key("interact", KEY_E)
 	_key("reload", KEY_R)
 	_key("pause", KEY_ESCAPE)
+	_key("light", KEY_F)
 	_mouse("fire", MOUSE_BUTTON_LEFT)
 	_mouse("aim", MOUSE_BUTTON_RIGHT)
 

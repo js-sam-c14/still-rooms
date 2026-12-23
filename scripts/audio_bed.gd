@@ -86,7 +86,12 @@ func empty() -> void:
 
 
 func interact() -> void:
-	_play(_tone(740.0, 540.0, 0.05, 0.18))
+	_play(_tone(740.0, 540.0, 0.045, 0.05))
+
+
+func cut() -> void:
+	_play(_tone(140.0, 48.0, 0.18, 0.28))
+	_play(_burst(0.05, 0.22, 1800.0, true))
 
 
 func reload_click() -> void:

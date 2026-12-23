@@ -15,45 +15,31 @@ var _prompt: Label
 var _ammo: Label
 var _note: PanelContainer
 var _hit: ColorRect
+var _stam_fill: ColorRect
+var _batt_fill: ColorRect
 
 
 func _ready() -> void:
 	_build_environment()
-	_build_shell()
-	var solids := _solids()
-	var door_body: StaticBody3D = null
-	var crate_body: StaticBody3D = null
-	for box in solids:
-		var body := _solid(box)
-		add_child(body)
-		if box.id == "door":
-			door_body = body
-			_door = body
-			_door_base_y = body.position.y
-		elif box.id == "crate":
-			crate_body = body
+	var rooms := Node3D.new()
+	rooms.set_script(load("res://scripts/rooms.gd"))
+	rooms.name = "Rooms"
+	add_child(rooms)
+	var spawn: Vector3 = rooms.build()
 	_player = _make_player()
+	_player.position = spawn
 	add_child(_player)
-	_player.door_body = door_body
-	_player.crate_body = crate_body
-	_player.world_gun = _world_pistol()
-	add_child(_player.world_gun)
-	var lamp := _lamp()
-	add_child(lamp)
-	_player.lamp_mat = lamp.get_node("Shade").material_override
-	_player.lamp_light = lamp.get_node("Light")
-	_player.start_light = $StartLight
+	rooms.bind_player(_player)
+	var gun: Node3D = _world_pistol()
+	gun.position = spawn + Vector3(1.35, 0.86, -2.55)
+	add_child(gun)
+	_player.world_gun = gun
+	_player.crate_body = rooms.crate
+	_add_interact("gun", "Take the pistol", 0.0, spawn.x + 0.9, spawn.x + 1.9, 0.7, 1.25, spawn.z - 3.05, spawn.z - 2.05)
 	_player.prompt_changed.connect(_on_prompt)
 	_player.ammo_changed.connect(_on_ammo)
 	_player.note_changed.connect(_on_note)
 	_player.hit_marked.connect(_on_hit)
-	add_child(_note_mesh())
-	_add_interact("gun", "Take the pistol", -1.0, 1.85, 2.75, 0.86, 1.35, 3.25, 4.15)
-	_add_interact("door", "Open the door", -1.0, -1.15, 1.15, 0.2, 2.4, -1.7, -1.05)
-	_add_interact("note", "Read the note", -1.0, -4.72, -4.28, 1.05, 1.75, 1.7, 2.6)
-	_add_interact("lamp", "Flick the lamp", -1.0, 4.05, 4.55, 1.1, 1.75, 0.7, 1.6)
-	_add_figure("Left", Vector3(-1.7, -0.03, -18.2))
-	_add_figure("Right", Vector3(2.15, -0.03, -20.4))
 	_build_hud()
 	_build_title()
 	_build_pause()
@@ -65,33 +51,30 @@ func _process(delta: float) -> void:
 		_door.position.y = lerpf(_door.position.y, _door_base_y + target, 1.0 - exp(-5.0 * delta))
 	if _hit and _hit.modulate.a > 0.0:
 		_hit.modulate.a = maxf(_hit.modulate.a - delta * 4.0, 0.0)
+	if _player and _stam_fill:
+		var stamina: float = _player.stamina
+		var battery: float = _player.battery
+		_stam_fill.offset_right = 28.0 + 118.0 * clampf(stamina / 100.0, 0.0, 1.0)
+		_batt_fill.offset_right = 28.0 + 118.0 * clampf(battery / 100.0, 0.0, 1.0)
+		_batt_fill.color = Color(0.96, 0.9, 0.68) if _player.light_on else Color(0.42, 0.38, 0.28)
 
 
 func _build_environment() -> void:
 	var world_env := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("07080a")
+	env.background_color = Color(0.07, 0.055, 0.03)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.042
-	env.fog_light_color = Color("07080a")
+	env.fog_density = 0.065
+	env.fog_light_color = Color(0.07, 0.055, 0.03)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("9aa3b0")
-	env.ambient_light_energy = 0.55
+	env.ambient_light_color = Color(0.35, 0.28, 0.16)
+	env.ambient_light_energy = 0.18
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.tonemap_exposure = 0.72
 	world_env.environment = env
 	add_child(world_env)
-	var hemi := DirectionalLight3D.new()
-	hemi.rotation_degrees = Vector3(-55, 20, 0)
-	hemi.light_color = Color("b7c4d6")
-	hemi.light_energy = 0.35
-	hemi.shadow_enabled = false
-	add_child(hemi)
-	_omni("StartLight", Vector3(0.2, 2.45, 3.4), 1.5, 16.0)
-	_omni("HallLight", Vector3(0, 2.5, -7.6), 1.7, 18.0)
-	_omni("FarLight", Vector3(0.2, 2.4, -18.2), 1.45, 18.0)
 
 
 func _omni(node_name: String, at: Vector3, energy: float, reach: float) -> void:
@@ -406,6 +389,41 @@ func _build_hud() -> void:
 	shader_mat.shader = load("res://shaders/vhs.gdshader")
 	vhs.material = shader_mat
 	vhs_layer.add_child(vhs)
+	_stam_fill = _meter(root, 78.0, "SPRINT", Color(0.78, 0.74, 0.62))
+	_batt_fill = _meter(root, 48.0, "LIGHT", Color(0.42, 0.38, 0.28))
+
+
+func _meter(root: Control, from_bottom: float, title: String, color: Color) -> ColorRect:
+	var label := Label.new()
+	label.text = title
+	label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	label.offset_left = 28
+	label.offset_top = -from_bottom - 16
+	label.offset_right = 160
+	label.offset_bottom = -from_bottom
+	label.add_theme_font_size_override("font_size", 11)
+	label.add_theme_color_override("font_color", Color(0.72, 0.68, 0.58))
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(label)
+	var back := ColorRect.new()
+	back.color = Color(0.08, 0.07, 0.05, 0.85)
+	back.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	back.offset_left = 28
+	back.offset_top = -from_bottom
+	back.offset_right = 146
+	back.offset_bottom = -from_bottom + 5
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(back)
+	var fill := ColorRect.new()
+	fill.color = color
+	fill.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	fill.offset_left = 28
+	fill.offset_top = -from_bottom
+	fill.offset_right = 146
+	fill.offset_bottom = -from_bottom + 5
+	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(fill)
+	return fill
 
 
 func _crosshair(root: Control) -> void:
@@ -473,7 +491,7 @@ func _build_title() -> void:
 	title.add_theme_color_override("font_color", Color("f2efe8"))
 	box.add_child(title)
 	var blurb := Label.new()
-	blurb.text = "Empty halls. Your breath. A pistol, if you take it."
+	blurb.text = "Yellow rooms. The lights fail. Eyes use the dark."
 	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	blurb.add_theme_color_override("font_color", Color("e7e2d8"))
 	box.add_child(blurb)
@@ -483,7 +501,7 @@ func _build_title() -> void:
 	enter.pressed.connect(_enter)
 	box.add_child(enter)
 	var keys := Label.new()
-	keys.text = "WASD   Shift run   Ctrl crouch   Space hop\nmouse look   RMB aim   E use   click fire   R reload"
+	keys.text = "WASD   Shift run   F light   Ctrl crouch\nmouse look   RMB aim   E use   click fire   R reload"
 	keys.add_theme_color_override("font_color", Color("9a9488"))
 	keys.add_theme_font_size_override("font_size", 13)
 	box.add_child(keys)
