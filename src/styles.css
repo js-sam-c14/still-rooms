@@ -1,0 +1,312 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #07080a;
+  --color-fg: #e6e1d6;
+  --color-muted: #8d877c;
+  --color-accent: #d4a054;
+  --color-line: #2a2824;
+  --color-glass: #121418;
+  --font-serif: "Fraunces", "Iowan Old Style", Palatino, "Palatino Linotype", serif;
+  --font-mono: "DM Mono", ui-monospace, "Cascadia Code", monospace;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+
+  html,
+  body {
+    height: 100%;
+    overflow: hidden;
+    background: var(--color-bg);
+    color: var(--color-fg);
+    font-family: var(--font-serif);
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 3px;
+  }
+}
+
+.game-root {
+  touch-action: none;
+  user-select: none;
+}
+
+.vhs-scan,
+.vhs-vignette,
+.grain {
+  pointer-events: none;
+}
+
+.vhs-scan {
+  background: repeating-linear-gradient(
+    to bottom,
+    transparent 0 2px,
+    color-mix(in srgb, var(--color-fg) 7%, transparent) 2px 3px
+  );
+  background-size: 100% 6px;
+  animation: vhs-drift 0.9s linear infinite;
+  opacity: 0.45;
+}
+
+.vhs-vignette {
+  background: radial-gradient(
+    ellipse at center,
+    transparent 42%,
+    color-mix(in srgb, var(--color-bg) 82%, transparent) 100%
+  );
+}
+
+.grain {
+  opacity: 0.16;
+  mix-blend-mode: overlay;
+}
+
+@keyframes vhs-drift {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 0 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vhs-scan {
+    animation: none;
+  }
+}
+
+.hud[data-live="0"] {
+  visibility: hidden;
+}
+
+.crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+}
+
+.crosshair .dot {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-fg);
+  transform: translate(-50%, -50%);
+}
+
+.crosshair .arm {
+  position: absolute;
+  background: var(--color-fg);
+}
+
+.crosshair[data-armed="1"] .dot {
+  display: none;
+}
+
+.crosshair[data-armed="0"] .arm {
+  display: none;
+}
+
+.crosshair .arm.n {
+  width: 1px;
+  height: 8px;
+  left: 0;
+  top: -16px;
+  transform: translateX(-50%);
+}
+
+.crosshair .arm.s {
+  width: 1px;
+  height: 8px;
+  left: 0;
+  top: 8px;
+  transform: translateX(-50%);
+}
+
+.crosshair .arm.e {
+  width: 8px;
+  height: 1px;
+  left: 8px;
+  top: 0;
+  transform: translateY(-50%);
+}
+
+.crosshair .arm.w {
+  width: 8px;
+  height: 1px;
+  left: -16px;
+  top: 0;
+  transform: translateY(-50%);
+}
+
+.crosshair.is-hit .arm,
+.crosshair.is-hit .dot {
+  background: var(--color-accent);
+}
+
+.hitmark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+}
+
+.hitmark.on {
+  opacity: 1;
+}
+
+.hitmark::before,
+.hitmark::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 0;
+  width: 1px;
+  height: 14px;
+  background: var(--color-accent);
+}
+
+.hitmark::before {
+  transform: rotate(45deg);
+}
+
+.hitmark::after {
+  transform: rotate(-45deg);
+}
+
+.prompt {
+  position: absolute;
+  left: 50%;
+  bottom: 14%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 2rem);
+  border: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-glass) 88%, transparent);
+  padding: 0.45rem 0.75rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  letter-spacing: 0.04em;
+  color: var(--color-fg);
+  white-space: nowrap;
+}
+
+.prompt:empty {
+  display: none;
+}
+
+.ammo {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  font-family: var(--font-mono);
+  font-size: 1.15rem;
+  letter-spacing: 0.08em;
+  color: var(--color-fg);
+}
+
+.ammo[data-show="0"] {
+  display: none;
+}
+
+.note-panel {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: min(28rem, calc(100% - 2rem));
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--color-line);
+  background: var(--color-glass);
+  padding: 1.25rem 1.35rem;
+  color: var(--color-fg);
+}
+
+.note-panel[data-open="0"] {
+  display: none;
+}
+
+.touch-ui {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+  touch-action: none;
+}
+
+@media (pointer: coarse) {
+  .touch-ui.is-live {
+    display: block;
+  }
+}
+
+.stick,
+.look,
+.touch-actions {
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.stick {
+  position: absolute;
+  left: 1.25rem;
+  bottom: 1.5rem;
+  width: 8.5rem;
+  height: 8.5rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-line);
+  background: color-mix(in srgb, var(--color-glass) 72%, transparent);
+}
+
+.stick-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2.75rem;
+  height: 2.75rem;
+  margin-left: -1.375rem;
+  margin-top: -1.375rem;
+  border-radius: 999px;
+  background: var(--color-fg);
+  opacity: 0.85;
+}
+
+.look {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 46%;
+}
+
+.touch-actions {
+  position: absolute;
+  right: 1rem;
+  bottom: 1.5rem;
+  display: flex;
+  gap: 0.5rem;
+  z-index: 2;
+}
+
+.touch-btn {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0 0.85rem;
+  border: 1px solid var(--color-line);
+  background: var(--color-glass);
+  color: var(--color-fg);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+}
