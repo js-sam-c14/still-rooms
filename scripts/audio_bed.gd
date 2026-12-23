@@ -70,13 +70,11 @@ func set_breath(exert: float) -> void:
 
 
 func foot(crouch: bool) -> void:
-	var cutoff := 420.0 if crouch else 1400.0
-	var gain := 0.16 if crouch else 0.34
-	_play(_burst(0.05 if crouch else 0.06, gain, cutoff, false))
+	_play(_concrete_step(crouch))
 
 
 func land() -> void:
-	_play(_burst(0.12, 0.55, 320.0, false))
+	_play(_concrete_step(false))
 
 
 func shot() -> void:
@@ -198,20 +196,54 @@ func _tone(f0: float, f1: float, dur: float, gain: float) -> AudioStreamWAV:
 	return _wav(out, false)
 
 
-func _shot_wav() -> AudioStreamWAV:
-	var n := int(RATE * 0.16)
+func _concrete_step(crouch: bool) -> AudioStreamWAV:
+	var dur := 0.03 if crouch else 0.042
+	var n := maxi(int(RATE * dur), 8)
 	var out := PackedFloat32Array()
 	out.resize(n)
-	var y := 0.0
+	var low := 0.0
+	var high := 0.0
+	var dt := 1.0 / float(RATE)
+	var low_a := dt / (1.0 / (TAU * 420.0) + dt)
+	var high_a := dt / (1.0 / (TAU * 2800.0) + dt)
+	var ring := 0.0
+	var ring_f := 1450.0 + _rng.randf_range(-180.0, 220.0)
+	var gain := 0.22 if crouch else 0.42
+	for i in n:
+		var white := _rng.randf_range(-1.0, 1.0)
+		var prev_h := high
+		low += low_a * (white - low)
+		high += high_a * (white - high)
+		var click := white - prev_h
+		ring += TAU * ring_f * dt
+		var k := float(i) / float(n)
+		var click_env := exp(-k * 18.0)
+		var ring_env := exp(-k * 9.0)
+		var body_env := exp(-k * 7.0)
+		out[i] = (click * click_env * 0.85 + sin(ring) * ring_env * 0.22 + low * body_env * 0.18) * gain
+	return _wav(out, false)
+
+
+func _shot_wav() -> AudioStreamWAV:
+	var n := int(RATE * 0.11)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var low := 0.0
+	var high := 0.0
 	var phase := 0.0
 	var dt := 1.0 / float(RATE)
-	var alpha := dt / (1.0 / (TAU * 700.0) + dt)
+	var low_a := dt / (1.0 / (TAU * 180.0) + dt)
+	var high_a := dt / (1.0 / (TAU * 3200.0) + dt)
 	for i in n:
 		var k := float(i) / float(n)
 		var white := _rng.randf_range(-1.0, 1.0)
-		var prev := y
-		y += alpha * (white - y)
-		phase += TAU * lerpf(95.0, 42.0, k) / float(RATE)
-		var env := exp(-k * 7.0)
-		out[i] = ((white - prev) * 0.55 + sin(phase) * 0.7) * env
+		var prev := high
+		low += low_a * (white - low)
+		high += high_a * (white - high)
+		var crack := white - prev
+		phase += TAU * lerpf(210.0, 70.0, k) / float(RATE)
+		var crack_env := exp(-k * 28.0)
+		var body_env := exp(-k * 10.0)
+		var sample := crack * crack_env * 1.15 + sin(phase) * body_env * 0.55 + low * body_env * 0.2
+		out[i] = clampf(sample * 1.35, -1.0, 1.0)
 	return _wav(out, false)

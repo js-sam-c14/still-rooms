@@ -11,9 +11,9 @@ const HEIGHT_STAND := 1.74
 const HEIGHT_CROUCH := 1.16
 const EYE_STAND := 1.58
 const EYE_CROUCH := 1.02
-const WALK := 2.15
-const SPRINT := 4.15
-const CROUCH_SPEED := 1.15
+const WALK := 1.4
+const SPRINT := 2.5
+const CROUCH_SPEED := 0.78
 const GRAVITY := 16.0
 const JUMP_V := 4.35
 const MAG_SIZE := 8
@@ -47,7 +47,12 @@ var reserve := RESERVE_START
 var cooldown := 0.0
 var reload := 0.0
 var recoil_pitch := 0.0
+var recoil_yaw := 0.0
+var recoil_roll := 0.0
 var recoil_z := 0.0
+var kick_fov := 0.0
+var aim_blend := 0.0
+var gun_bob := 0.0
 var sway_x := 0.0
 var sway_y := 0.0
 var note_open := false
@@ -64,7 +69,9 @@ var start_light: OmniLight3D
 var _shape: CapsuleShape3D
 var _cam: Camera3D
 var _view: Node3D
-var _flash: MeshInstance3D
+var _flash: Node3D
+var _flash_light: OmniLight3D
+var _muzzle: Marker3D
 var _flash_t := 0.0
 var _audio: Node
 var _prompt := ""
@@ -90,10 +97,12 @@ func _ready() -> void:
 	_cam.position.y = EYE_STAND
 	add_child(_cam)
 	_view = _make_pistol(true)
-	_view.position = Vector3(0.26, -0.26, -0.52)
+	_view.position = Vector3(0.16, -0.145, -0.3)
 	_view.visible = false
 	_cam.add_child(_view)
-	_flash = _view.get_node("Flash") as MeshInstance3D
+	_flash = _view.get_node("Flash") as Node3D
+	_flash_light = _view.get_node("Flash/Light") as OmniLight3D
+	_muzzle = _view.get_node("Muzzle") as Marker3D
 	_audio = get_tree().get_first_node_in_group("audio")
 	_bind_inputs()
 
@@ -104,8 +113,10 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		yaw -= event.relative.x * LOOK_SENS
-		pitch -= event.relative.y * LOOK_SENS
+		var sens := LOOK_SENS * (0.48 if Input.is_action_pressed("aim") and gun_owned else 1.0)
+		yaw -= event.relative.x * sens
+		# Mouse down (positive Y) looks down.
+		pitch += event.relative.y * sens
 		pitch = clampf(pitch, -PITCH_LIM, PITCH_LIM)
 	if event.is_action_pressed("interact"):
 		_interact()
@@ -131,8 +142,10 @@ func _physics_process(delta: float) -> void:
 	var eye_target := EYE_CROUCH if crouching else EYE_STAND
 	eye += (eye_target - eye) * (1.0 - exp(-10.0 * delta))
 
-	sprinting = Input.is_action_pressed("sprint") and not crouching and has_wish and is_on_floor()
+	sprinting = Input.is_action_pressed("sprint") and not crouching and has_wish and is_on_floor() and aim_blend < 0.35
 	var max_speed := CROUCH_SPEED if crouching else (SPRINT if sprinting else WALK)
+	if aim_blend > 0.2:
+		max_speed *= lerpf(1.0, 0.72, aim_blend)
 	var target := wish * max_speed
 	var rate := 2.1
 	if is_on_floor():
@@ -199,25 +212,46 @@ func _physics_process(delta: float) -> void:
 				_audio.reload_click()
 			_emit_ammo()
 
-	recoil_pitch *= exp(-8.0 * delta)
-	recoil_z *= exp(-14.0 * delta)
+	recoil_pitch = lerpf(recoil_pitch, 0.0, 1.0 - exp(-9.0 * delta))
+	recoil_yaw = lerpf(recoil_yaw, 0.0, 1.0 - exp(-8.0 * delta))
+	recoil_roll = lerpf(recoil_roll, 0.0, 1.0 - exp(-10.0 * delta))
+	recoil_z = lerpf(recoil_z, 0.0, 1.0 - exp(-16.0 * delta))
+	kick_fov = lerpf(kick_fov, 0.0, 1.0 - exp(-18.0 * delta))
 	_flash_t = maxf(_flash_t - delta, 0.0)
 	if _flash:
 		_flash.visible = _flash_t > 0.0
+	if _flash_light:
+		_flash_light.light_energy = 6.0 if _flash_t > 0.02 else (2.2 if _flash_t > 0.0 else 0.0)
+	var want_aim := gun_owned and reload <= 0.0 and Input.is_action_pressed("aim")
+	aim_blend += ((1.0 if want_aim else 0.0) - aim_blend) * (1.0 - exp(-16.0 * delta))
 	var mouse_delta := Input.get_last_mouse_velocity()
-	sway_x = lerpf(sway_x, clampf(-mouse_delta.x * 0.00008, -0.03, 0.03), 1.0 - exp(-8.0 * delta))
-	sway_y = lerpf(sway_y, clampf(mouse_delta.y * 0.00008, -0.02, 0.02), 1.0 - exp(-8.0 * delta))
+	var sway_scale := 1.0 - aim_blend * 0.85
+	sway_x = lerpf(sway_x, clampf(-mouse_delta.x * 0.00008, -0.03, 0.03) * sway_scale, 1.0 - exp(-8.0 * delta))
+	sway_y = lerpf(sway_y, clampf(mouse_delta.y * 0.00008, -0.02, 0.02) * sway_scale, 1.0 - exp(-8.0 * delta))
 	var reload_dip := 0.0
 	if reload > 0.0:
-		reload_dip = sin((1.0 - reload / RELOAD_TIME) * PI) * 0.12
-	_cam.position = Vector3(bob_x, eye + bob_y + breath_y - land, 0.0)
-	_cam.rotation = Vector3(-(pitch + recoil_pitch), 0.0, -sway_x * 0.35)
+		reload_dip = sin((1.0 - reload / RELOAD_TIME) * PI) * 0.08
+	_cam.fov = lerpf(78.0, 50.0, aim_blend) + kick_fov
+	_cam.position = Vector3(bob_x * (1.0 - aim_blend * 0.65), eye + bob_y * (1.0 - aim_blend * 0.5) + breath_y - land, -recoil_z * 0.35)
+	_cam.rotation = Vector3(-(pitch + recoil_pitch), recoil_yaw, recoil_roll - sway_x * 0.25)
 	if gun_owned:
 		_view.visible = true
-		_view.position = Vector3(0.26 + sway_x + bob_x * 1.4, -0.26 + sway_y + bob_y * 1.6 + breath_y - reload_dip, -0.52 + recoil_z)
-		_view.rotation = Vector3(recoil_pitch * 1.4 + reload_dip * 0.45, sway_x * 0.4, -sway_x * 0.6)
+		if moving:
+			gun_bob += delta * freq * 0.36
+		var g_amp := bob_amp * (0.25 if aim_blend > 0.5 else 1.0)
+		var gun_y := sin(gun_bob * TAU) * g_amp * 0.45
+		var gun_x := cos(gun_bob * PI) * g_amp * 0.22
+		var hip := Vector3(0.16, -0.145, -0.3)
+		var ads := Vector3(0.0, -0.052, -0.2)
+		var hold := hip.lerp(ads, aim_blend)
+		hold.x += (sway_x + gun_x) * (1.0 - aim_blend * 0.8)
+		hold.y += sway_y * 0.4 + gun_y + breath_y * 0.25 - reload_dip
+		hold.z += recoil_z
+		_view.position = hold
+		_view.rotation = Vector3(recoil_pitch * 0.85 + reload_dip * 0.6, sway_x * 0.25 * (1.0 - aim_blend), -sway_x * 0.15)
 
 	_notice()
+	_update_note()
 	_refresh_prompt()
 
 
@@ -347,23 +381,31 @@ func _try_fire() -> void:
 		return
 	mag -= 1
 	cooldown = FIRE_COOLDOWN
-	recoil_pitch += 0.045
-	recoil_z = 0.08
-	_flash_t = 0.045
+	recoil_pitch += randf_range(0.07, 0.1)
+	recoil_yaw += randf_range(-0.02, 0.02)
+	recoil_roll += randf_range(-0.035, 0.035)
+	kick_fov = 2.6
+	recoil_z = 0.06
+	_flash_t = 0.05
 	if _audio:
 		_audio.shot()
-	var from := _eye_origin()
-	var dir := _spread(_look_dir(), 0.012)
-	var space := get_world_3d().direct_space_state
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 80.0)
-	q.collision_mask = 1
-	q.exclude = [get_rid()]
-	var hit := space.intersect_ray(q)
-	if not hit.is_empty():
-		var body: Object = hit.collider
-		if body != null and body.has_method("damage") and body.call("damage"):
-			hit_marked.emit()
+	var spread := 0.003 if aim_blend > 0.65 else 0.011
+	_spawn_bullet(_spread(_look_dir(), spread))
 	_emit_ammo()
+
+
+func register_hit() -> void:
+	hit_marked.emit()
+
+
+func _spawn_bullet(dir: Vector3) -> void:
+	var origin := _cam.global_position
+	if _muzzle:
+		origin = _muzzle.global_position
+	var bullet := Node3D.new()
+	bullet.set_script(load("res://scripts/bullet.gd"))
+	get_tree().current_scene.add_child(bullet)
+	bullet.setup(origin, dir, get_rid(), self)
 
 
 func _try_reload() -> void:
@@ -389,6 +431,16 @@ func _notice() -> void:
 		body.call("notice")
 		if _audio:
 			_audio.call("knock_at", (body as Node3D).global_position + Vector3(0, 1.4, 0))
+
+
+func _update_note() -> void:
+	if not note_open:
+		return
+	var to := Vector3(-4.55, 1.4, 2.15) - _eye_origin()
+	var dist := to.length()
+	if dist > 2.3 or (dist > 0.05 and _look_dir().dot(to / dist) < 0.42):
+		note_open = false
+		note_changed.emit(false)
 
 
 func _refresh_prompt() -> void:
@@ -425,41 +477,95 @@ func _spread(dir: Vector3, amount: float) -> Vector3:
 
 func _make_pistol(view: bool) -> Node3D:
 	var root := Node3D.new()
-	var metal := _mat(Color(0.271, 0.286, 0.322) if view else Color(0.18, 0.196, 0.22), 0.42, 0.74)
-	var dark := _mat(Color(0.086, 0.094, 0.11), 0.55, 0.45)
-	var grip := _mat(Color(0.227, 0.2, 0.173), 0.72, 0.08)
-	_box(root, Vector3(0.055, 0.07, 0.22), Vector3(0, 0.02, -0.02), metal)
-	var barrel := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.012
-	cyl.bottom_radius = 0.012
-	cyl.height = 0.12
-	barrel.mesh = cyl
-	barrel.material_override = dark
-	barrel.rotation.x = PI * 0.5
-	barrel.position = Vector3(0, 0.025, -0.16)
-	root.add_child(barrel)
-	var grip_mesh := _box(root, Vector3(0.046, 0.11, 0.05), Vector3(0, -0.07, 0.055), grip)
-	grip_mesh.rotation.x = 0.28
-	_box(root, Vector3(0.034, 0.07, 0.03), Vector3(0, -0.06, 0.03), dark)
-	_box(root, Vector3(0.04, 0.035, 0.012), Vector3(0, -0.03, 0.01), metal)
-	_box(root, Vector3(0.012, 0.02, 0.02), Vector3(0, 0.062, 0.06), dark)
-	_box(root, Vector3(0.008, 0.014, 0.008), Vector3(0, 0.058, -0.11), dark)
-	var flash := MeshInstance3D.new()
+	var steel := _mat(Color(0.62, 0.64, 0.66) if view else Color(0.34, 0.35, 0.37), 0.38, 0.82)
+	var dark := _mat(Color(0.08, 0.085, 0.09), 0.5, 0.55)
+	var grip_c := _mat(Color(0.16, 0.15, 0.14), 0.72, 0.06)
+	# Slide sits above the frame. Nothing shares a face.
+	_box(root, Vector3(0.028, 0.03, 0.168), Vector3(0, 0.03, -0.02), steel)
+	_box(root, Vector3(0.024, 0.02, 0.09), Vector3(0, 0.004, 0.02), steel)
+	_box(root, Vector3(0.022, 0.014, 0.06), Vector3(0, 0.006, -0.055), steel)
+	_cyl(root, 0.0062, 0.1, Vector3(0, 0.016, -0.09), dark)
+	_cyl(root, 0.008, 0.012, Vector3(0, 0.016, -0.132), steel)
+	var grip_mesh := _box(root, Vector3(0.03, 0.086, 0.04), Vector3(0, -0.046, 0.05), grip_c)
+	grip_mesh.rotation.x = 0.2
+	_box(root, Vector3(0.006, 0.05, 0.026), Vector3(-0.014, -0.042, 0.048), dark).rotation.x = 0.2
+	_box(root, Vector3(0.006, 0.05, 0.026), Vector3(0.014, -0.042, 0.048), dark).rotation.x = 0.2
+	var mag := _box(root, Vector3(0.02, 0.04, 0.026), Vector3(0, -0.052, 0.042), dark)
+	mag.rotation.x = 0.2
+	_box(root, Vector3(0.026, 0.008, 0.032), Vector3(0, -0.078, 0.058), steel).rotation.x = 0.2
+	_box(root, Vector3(0.008, 0.018, 0.006), Vector3(0, -0.01, 0.01), dark)
+	_box(root, Vector3(0.026, 0.006, 0.03), Vector3(0, -0.026, 0.012), steel)
+	_box(root, Vector3(0.026, 0.018, 0.006), Vector3(0, -0.014, -0.004), steel)
+	_box(root, Vector3(0.01, 0.016, 0.008), Vector3(0, 0.028, 0.068), dark)
+	# Sights. The line through them is local Y = 0.052.
+	_box(root, Vector3(0.006, 0.012, 0.01), Vector3(-0.008, 0.05, 0.045), dark)
+	_box(root, Vector3(0.006, 0.012, 0.01), Vector3(0.008, 0.05, 0.045), dark)
+	_box(root, Vector3(0.004, 0.012, 0.006), Vector3(0, 0.05, -0.09), dark)
+	# Ejection port and serrations sit proud of the slide so faces do not flicker.
+	_box(root, Vector3(0.006, 0.012, 0.03), Vector3(0.014, 0.032, -0.01), dark)
+	for i in 4:
+		_box(root, Vector3(0.004, 0.016, 0.003), Vector3(0.014, 0.032, 0.04 - float(i) * 0.006), dark)
+	_box(root, Vector3(0.016, 0.006, 0.01), Vector3(-0.008, 0.012, 0.0), steel)
+	var muzzle := Marker3D.new()
+	muzzle.name = "Muzzle"
+	muzzle.position = Vector3(0, 0.016, -0.15)
+	root.add_child(muzzle)
+	var flash := Node3D.new()
 	flash.name = "Flash"
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.035
-	sphere.height = 0.07
-	flash.mesh = sphere
-	var flash_mat := StandardMaterial3D.new()
-	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	flash_mat.albedo_color = Color(1, 0.773, 0.416)
-	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	flash.material_override = flash_mat
-	flash.position = Vector3(0, 0.025, -0.23)
+	flash.position = Vector3(0, 0.016, -0.162)
 	flash.visible = false
+	var core := MeshInstance3D.new()
+	var core_mesh := BoxMesh.new()
+	core_mesh.size = Vector3(0.012, 0.012, 0.07)
+	core.mesh = core_mesh
+	core.position = Vector3(0, 0, -0.03)
+	core.material_override = _flash_mat(Color(1, 0.95, 0.75), 1.0)
+	flash.add_child(core)
+	var bloom := MeshInstance3D.new()
+	var bloom_mesh := SphereMesh.new()
+	bloom_mesh.radius = 0.028
+	bloom_mesh.height = 0.05
+	bloom.mesh = bloom_mesh
+	bloom.material_override = _flash_mat(Color(1, 0.62, 0.22, 0.85), 0.85)
+	flash.add_child(bloom)
+	var spike := MeshInstance3D.new()
+	var spike_mesh := BoxMesh.new()
+	spike_mesh.size = Vector3(0.004, 0.05, 0.004)
+	spike.mesh = spike_mesh
+	spike.material_override = _flash_mat(Color(1, 0.85, 0.45, 0.7), 0.7)
+	flash.add_child(spike)
+	var light := OmniLight3D.new()
+	light.name = "Light"
+	light.light_color = Color(1, 0.72, 0.35)
+	light.light_energy = 0.0
+	light.omni_range = 4.5
+	light.shadow_enabled = false
+	flash.add_child(light)
 	root.add_child(flash)
 	return root
+
+
+func _flash_mat(color: Color, alpha: float) -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(color.r, color.g, color.b, alpha)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_DISABLED
+	return mat
+
+
+func _cyl(parent: Node3D, radius: float, length: float, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mesh_inst := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = length
+	mesh_inst.mesh = cyl
+	mesh_inst.material_override = mat
+	mesh_inst.rotation.x = PI * 0.5
+	mesh_inst.position = pos
+	parent.add_child(mesh_inst)
+	return mesh_inst
 
 
 func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> MeshInstance3D:
@@ -497,16 +603,19 @@ func _bind_inputs() -> void:
 	_key("interact", KEY_E)
 	_key("reload", KEY_R)
 	_key("pause", KEY_ESCAPE)
-	if not InputMap.has_action("fire"):
-		InputMap.add_action("fire")
-	var has_mouse := false
-	for ev in InputMap.action_get_events("fire"):
-		if ev is InputEventMouseButton:
-			has_mouse = true
-	if not has_mouse:
-		var mb := InputEventMouseButton.new()
-		mb.button_index = MOUSE_BUTTON_LEFT
-		InputMap.action_add_event("fire", mb)
+	_mouse("fire", MOUSE_BUTTON_LEFT)
+	_mouse("aim", MOUSE_BUTTON_RIGHT)
+
+
+func _mouse(action: String, button: MouseButton) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	for ev in InputMap.action_get_events(action):
+		if ev is InputEventMouseButton and ev.button_index == button:
+			return
+	var mb := InputEventMouseButton.new()
+	mb.button_index = button
+	InputMap.action_add_event(action, mb)
 
 
 func _key(action: String, code: Key) -> void:

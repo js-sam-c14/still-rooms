@@ -1,7 +1,6 @@
 extends Node3D
 ## Greybox hall. The systems live on the player; this only builds the rooms.
 
-const H := 3.05
 const NOTE := "The lights stay on if someone is still walking. You have been walking for a while."
 
 var _player
@@ -53,8 +52,8 @@ func _ready() -> void:
 	_add_interact("door", "Open the door", -1.0, -1.15, 1.15, 0.2, 2.4, -1.7, -1.05)
 	_add_interact("note", "Read the note", -1.0, -4.72, -4.28, 1.05, 1.75, 1.7, 2.6)
 	_add_interact("lamp", "Flick the lamp", -1.0, 4.05, 4.55, 1.1, 1.75, 0.7, 1.6)
-	_add_figure("Left", Vector3(-1.7, 0.0, -18.2))
-	_add_figure("Right", Vector3(2.15, 0.0, -20.4))
+	_add_figure("Left", Vector3(-1.7, -0.03, -18.2))
+	_add_figure("Right", Vector3(2.15, -0.03, -20.4))
 	_build_hud()
 	_build_title()
 	_build_pause()
@@ -110,8 +109,8 @@ func _omni(node_name: String, at: Vector3, energy: float, reach: float) -> void:
 func _build_shell() -> void:
 	var floor_mat := _mat(Color("4a4844"), 0.96, 0.01)
 	var ceil_mat := _mat(Color("3a3835"), 0.94, 0.02)
-	_visual_box(Vector3(13.4, 0.08, 31.6), Vector3(0, -0.04, -6.9), floor_mat)
-	_visual_box(Vector3(13.4, 0.08, 31.6), Vector3(0, 3.09, -6.9), ceil_mat)
+	_visual_box(Vector3(13.4, 0.2, 31.6), Vector3(0, -0.1, -6.9), floor_mat)
+	_visual_box(Vector3(13.4, 0.2, 31.6), Vector3(0, 3.16, -6.9), ceil_mat)
 	var floor_body := StaticBody3D.new()
 	floor_body.collision_layer = 1
 	var floor_shape := CollisionShape3D.new()
@@ -134,24 +133,24 @@ func _build_shell() -> void:
 
 func _solids() -> Array:
 	return [
-		_aabb("south", -5.1, 5.1, 8.2, 8.7),
-		_aabb("west", -5.1, -4.6, -1.5, 8.7),
-		_aabb("east", 4.6, 5.1, -1.5, 8.7),
-		_aabb("north_l", -5.1, -1.05, -1.5, -1.05),
-		_aabb("north_r", 1.05, 5.1, -1.5, -1.05),
-		_aabb("door", -1.05, 1.05, -1.42, -1.12, 0.0, 2.55),
-		_aabb("hall_w", -1.85, -1.35, -14.2, -1.05),
-		_aabb("hall_e", 1.35, 1.85, -14.2, -1.05),
-		_aabb("far_s_l", -6.5, -1.35, -14.55, -14.05),
-		_aabb("far_s_r", 1.35, 6.5, -14.55, -14.05),
-		_aabb("far_w", -6.5, -6.0, -22.5, -14.05),
-		_aabb("far_e", 6.0, 6.5, -22.5, -14.05),
-		_aabb("far_n", -6.5, 6.5, -22.5, -22.0),
-		_aabb("crate", 1.7, 2.9, 3.1, 4.3, 0.0, 0.86),
+		_aabb("south", -5.25, 5.25, 8.15, 8.75),
+		_aabb("west", -5.1, -4.6, -1.28, 8.4),
+		_aabb("east", 4.6, 5.1, -1.28, 8.4),
+		_aabb("north_l", -5.25, -0.92, -1.55, -1.0),
+		_aabb("north_r", 0.92, 5.25, -1.55, -1.0),
+		_aabb("door", -1.14, 1.14, -1.4, -1.08, -0.06, 2.55),
+		_aabb("hall_w", -1.85, -1.35, -14.28, -1.22),
+		_aabb("hall_e", 1.35, 1.85, -14.28, -1.22),
+		_aabb("far_s_l", -6.6, -1.15, -14.6, -14.0),
+		_aabb("far_s_r", 1.15, 6.6, -14.6, -14.0),
+		_aabb("far_w", -6.5, -6.0, -22.28, -14.22),
+		_aabb("far_e", 6.0, 6.5, -22.28, -14.22),
+		_aabb("far_n", -6.6, 6.6, -22.55, -21.95),
+		_aabb("crate", 1.7, 2.9, 3.1, 4.3, -0.05, 0.86),
 	]
 
 
-func _aabb(id: String, min_x: float, max_x: float, min_z: float, max_z: float, min_y: float = 0.0, max_y: float = H) -> Dictionary:
+func _aabb(id: String, min_x: float, max_x: float, min_z: float, max_z: float, min_y: float = -0.08, max_y: float = 3.14) -> Dictionary:
 	return {
 		"id": id,
 		"min_x": min_x, "max_x": max_x,
@@ -241,7 +240,7 @@ func _lamp() -> Node3D:
 func _world_pistol() -> Node3D:
 	var gun: Node3D = _player._make_pistol(false)
 	gun.name = "WorldPistol"
-	gun.position = Vector3(2.3, 0.98, 3.7)
+	gun.position = Vector3(2.3, 1.02, 3.7)
 	gun.rotation = Vector3(0.05, 0.9, 0.18)
 	return gun
 
@@ -484,7 +483,7 @@ func _build_title() -> void:
 	enter.pressed.connect(_enter)
 	box.add_child(enter)
 	var keys := Label.new()
-	keys.text = "WASD   Shift run   Ctrl crouch   Space hop\nmouse look   E use   click fire   R reload   Esc pause"
+	keys.text = "WASD   Shift run   Ctrl crouch   Space hop\nmouse look   RMB aim   E use   click fire   R reload"
 	keys.add_theme_color_override("font_color", Color("9a9488"))
 	keys.add_theme_font_size_override("font_size", 13)
 	box.add_child(keys)
