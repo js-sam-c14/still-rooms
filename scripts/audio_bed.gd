@@ -157,10 +157,8 @@ func rustle() -> void:
 
 
 func scream() -> void:
-	_play(_tone(520.0, 90.0, 0.55, 0.42))
-	_play(_tone(740.0, 140.0, 0.4, 0.22))
-	_play(_burst(0.35, 0.55, 1800.0, true))
-	_play(_tone(48.0, 32.0, 0.7, 0.35))
+	_play(_scream_wav())
+	_play(_tone(70.0, 28.0, 0.9, 0.45))
 
 
 func shock() -> void:
@@ -380,6 +378,37 @@ func _concrete_step(crouch: bool) -> AudioStreamWAV:
 		var sample := sin(phase) * heel * 0.78 + body * exp(-k * 3.6) * 0.5
 		sample += (white - grit) * scrape * 0.14
 		out[i] = sample * gain
+	return _wav(out, false)
+
+
+func _scream_wav() -> AudioStreamWAV:
+	var dur := 1.05
+	var n := int(RATE * dur)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var phase := 0.0
+	var phase2 := 0.0
+	var noise := 0.0
+	var dt := 1.0 / float(RATE)
+	var lp := dt / (1.0 / (TAU * 1400.0) + dt)
+	for i in n:
+		var k := float(i) / float(n)
+		var t := float(i) / float(RATE)
+		var f := lerpf(860.0, 210.0, k * k) + sin(t * 41.0) * 55.0 + sin(t * 9.0) * 20.0
+		var f2 := f * 1.37 + sin(t * 17.0) * 28.0
+		phase += TAU * f * dt
+		phase2 += TAU * f2 * dt
+		var white := _rng.randf_range(-1.0, 1.0)
+		noise += lp * (white - noise)
+		var env := pow(sin(clampf(k, 0.0, 1.0) * PI), 0.35)
+		var attack := clampf(k / 0.03, 0.0, 1.0)
+		var s := sin(phase) * 0.42
+		s += sin(phase2) * 0.24
+		s += sin(phase * 2.07) * 0.1
+		s += (white - noise) * 0.34
+		s += sin(TAU * lerpf(92.0, 34.0, k) * t) * 0.38
+		s = clampf(s * 1.7, -1.0, 1.0)
+		out[i] = s * env * attack * 0.9
 	return _wav(out, false)
 
 

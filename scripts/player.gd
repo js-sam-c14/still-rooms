@@ -67,6 +67,8 @@ var light_on := false
 var has_key := false
 var keys := 0
 var level: Node = null
+var scaring := false
+var _scare_who: Node = null
 
 var door_body: StaticBody3D
 var crate_body: StaticBody3D
@@ -118,8 +120,8 @@ func _ready() -> void:
 	_torch.name = "Torch"
 	_torch.light_color = Color(1.0, 0.93, 0.78)
 	_torch.light_energy = 0.0
-	_torch.spot_range = 18.0
-	_torch.spot_angle = 24.0
+	_torch.spot_range = 14.0
+	_torch.spot_angle = 20.0
 	_torch.spot_attenuation = 0.55
 	_torch.shadow_enabled = true
 	_torch.position = Vector3(0.06, -0.05, -0.08)
@@ -151,6 +153,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if scaring:
+		_scare_look(delta)
+		return
 	if not active:
 		return
 	var wish := _wish_dir()
@@ -195,7 +200,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		battery = minf(battery + 2.1 * delta, 100.0)
 	if _torch:
-		_torch.light_energy = 6.4 if light_on and battery > 0.0 else 0.0
+		_torch.light_energy = 8.0 if light_on and battery > 0.0 else 0.0
 
 	if Input.is_action_just_pressed("jump") and (is_on_floor() or coyote > 0.0) and velocity.y <= 0.15:
 		velocity.y = JUMP_V
@@ -301,6 +306,44 @@ func _physics_process(delta: float) -> void:
 	_notice()
 	_update_note()
 	_refresh_prompt()
+
+
+func begin_scare(who: Node) -> void:
+	scaring = true
+	active = false
+	_scare_who = who
+	light_on = true
+	if battery < 20.0:
+		battery = 45.0
+	if _view:
+		_view.visible = false
+
+
+func _scare_look(delta: float) -> void:
+	var face := global_position + Vector3(0.0, 1.5, -0.4)
+	if _scare_who and is_instance_valid(_scare_who) and _scare_who.has_method("face_point"):
+		var hit = _scare_who.call("face_point")
+		if hit is Vector3:
+			face = hit
+	var to := face - _cam.global_position
+	if to.length_squared() < 0.0001:
+		return
+	var dir := to.normalized()
+	var target_yaw := atan2(-dir.x, -dir.z)
+	var target_pitch := -asin(clampf(dir.y, -1.0, 1.0))
+	var blend := 1.0 - exp(-26.0 * delta)
+	yaw = lerp_angle(yaw, target_yaw, blend)
+	pitch = lerpf(pitch, target_pitch, blend)
+	rotation.y = yaw
+	var t := Time.get_ticks_msec() * 0.001
+	var shake := sin(t * 58.0) * 0.04 + sin(t * 103.0) * 0.015
+	_cam.rotation = Vector3(-pitch + shake * 0.4, sin(t * 74.0) * 0.025, shake)
+	_cam.fov = lerpf(_cam.fov, 26.0, 1.0 - exp(-7.0 * delta))
+	_cam.position.z = lerpf(_cam.position.z, -0.22, blend)
+	_cam.position.y = lerpf(_cam.position.y, eye - 0.05, blend)
+	if _torch:
+		_torch.light_energy = 10.0
+		_torch.spot_angle = 16.0
 
 
 func _toggle_light() -> void:
@@ -590,6 +633,11 @@ func _make_pistol(view: bool) -> Node3D:
 	var steel := _mat(Color(0.62, 0.64, 0.66) if view else Color(0.34, 0.35, 0.37), 0.38, 0.82)
 	var dark := _mat(Color(0.08, 0.085, 0.09), 0.5, 0.55)
 	var grip_c := _mat(Color(0.16, 0.15, 0.14), 0.72, 0.06)
+	if view:
+		for held in [steel, dark, grip_c]:
+			held.emission_enabled = true
+			held.emission = held.albedo_color * Color(0.45, 0.45, 0.42)
+			held.emission_energy_multiplier = 0.42
 	# Slide sits above the frame. Nothing shares a face.
 	_box(root, Vector3(0.028, 0.03, 0.168), Vector3(0, 0.03, -0.02), steel)
 	_box(root, Vector3(0.024, 0.02, 0.09), Vector3(0, 0.004, 0.02), steel)
@@ -607,6 +655,8 @@ func _make_pistol(view: bool) -> Node3D:
 	_box(root, Vector3(0.026, 0.006, 0.03), Vector3(0, -0.026, 0.012), steel)
 	_box(root, Vector3(0.026, 0.018, 0.006), Vector3(0, -0.014, -0.004), steel)
 	_box(root, Vector3(0.01, 0.016, 0.008), Vector3(0, 0.028, 0.068), dark)
+	_box(root, Vector3(0.014, 0.022, 0.016), Vector3(0, 0.028, 0.062), dark)
+	_box(root, Vector3(0.008, 0.01, 0.01), Vector3(0.012, -0.03, 0.048), steel)
 	# Sights. The line through them is local Y = 0.052.
 	_box(root, Vector3(0.006, 0.012, 0.01), Vector3(-0.008, 0.05, 0.045), dark)
 	_box(root, Vector3(0.006, 0.012, 0.01), Vector3(0.008, 0.05, 0.045), dark)

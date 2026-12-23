@@ -22,10 +22,7 @@ var _note_label: Label
 var _hurt: ColorRect
 var _win: CanvasLayer
 var _death: CanvasLayer
-var _scare: CanvasLayer
 var _map: Control
-var _scare_tex: TextureRect
-var _scare_left := 0.0
 var _rooms: Node
 var _dead := false
 
@@ -45,8 +42,6 @@ func _ready() -> void:
 		rooms.connect("jolted", _on_jolted)
 	if rooms.has_signal("died"):
 		rooms.connect("died", _on_died)
-	if rooms.has_signal("startled"):
-		rooms.connect("startled", _on_startled)
 	rooms.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_player = _make_player()
 	_player.position = spawn
@@ -70,7 +65,6 @@ func _ready() -> void:
 	_player.hit_marked.connect(_on_hit)
 	_build_hud()
 	_build_map()
-	_build_scare()
 	_build_title()
 	_build_pause()
 
@@ -91,11 +85,6 @@ func _process(delta: float) -> void:
 		_batt_fill.color = Color(0.96, 0.9, 0.68) if _player.light_on else Color(0.42, 0.38, 0.28)
 	if _rooms and _objective:
 		_objective.text = str(_rooms.objective)
-	if _scare_left > 0.0 and not _dead:
-		_scare_left = maxf(_scare_left - delta, 0.0)
-		if _scare_tex:
-			_scare_tex.modulate.a = clampf(_scare_left / 0.18, 0.0, 1.0)
-			_scare.visible = _scare_left > 0.0
 	if _map:
 		_map.queue_redraw()
 
@@ -104,16 +93,16 @@ func _build_environment() -> void:
 	var world_env := WorldEnvironment.new()
 	var env := Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color(0.07, 0.055, 0.03)
+	env.background_color = Color(0, 0, 0)
 	env.fog_enabled = true
 	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_density = 0.065
-	env.fog_light_color = Color(0.07, 0.055, 0.03)
+	env.fog_density = 0.04
+	env.fog_light_color = Color(0, 0, 0)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.35, 0.28, 0.16)
-	env.ambient_light_energy = 0.18
+	env.ambient_light_color = Color(0, 0, 0)
+	env.ambient_light_energy = 0.0
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = 0.72
+	env.tonemap_exposure = 1.0
 	world_env.environment = env
 	add_child(world_env)
 
@@ -265,7 +254,7 @@ func _world_pistol() -> Node3D:
 	var gun: Node3D = _player._make_pistol(false)
 	gun.name = "WorldPistol"
 	gun.position = Vector3(2.3, 1.02, 3.7)
-	gun.rotation = Vector3(0.05, 0.9, 0.18)
+	gun.rotation = Vector3(0.0, 0.85, PI * 0.5)
 	return gun
 
 
@@ -739,46 +728,6 @@ func _build_map() -> void:
 	_map = view
 
 
-func _build_scare() -> void:
-	_scare = CanvasLayer.new()
-	_scare.layer = 48
-	_scare.visible = false
-	_scare.process_mode = Node.PROCESS_MODE_ALWAYS
-	add_child(_scare)
-	_scare_tex = TextureRect.new()
-	_scare_tex.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_scare_tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_scare_tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_scare_tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var tex := _load_scare()
-	if tex:
-		_scare_tex.texture = tex
-	_scare.add_child(_scare_tex)
-
-
-func _load_scare() -> Texture2D:
-	var bytes := FileAccess.get_file_as_bytes("res://assets/scare.jpg")
-	if bytes.is_empty():
-		return null
-	var img := Image.new()
-	if img.load_jpg_from_buffer(bytes) != OK:
-		return null
-	return ImageTexture.create_from_image(img)
-
-
-func _on_startled() -> void:
-	if _dead or not _playing:
-		return
-	var audio := get_node_or_null("Audio")
-	if audio and audio.has_method("shock"):
-		audio.call("shock")
-	if _scare == null or _scare_tex == null:
-		return
-	_scare.visible = true
-	_scare_tex.modulate.a = 1.0
-	_scare_left = 0.18
-
-
 func _on_died() -> void:
 	if _dead:
 		return
@@ -787,19 +736,18 @@ func _on_died() -> void:
 	_paused = false
 	if _pause:
 		_pause.visible = false
-	if _player:
+	var who: Node = null
+	if _rooms:
+		who = _rooms.get("_entity")
+	if _player and who and is_instance_valid(who) and _player.has_method("begin_scare"):
+		_player.begin_scare(who)
+	elif _player:
 		_player.active = false
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var audio := get_node_or_null("Audio")
 	if audio and audio.has_method("scream"):
 		audio.call("scream")
-	if _scare and _scare_tex:
-		_scare.visible = true
-		_scare_tex.modulate.a = 1.0
-		_scare_left = 0.0
-	await get_tree().create_timer(1.2).timeout
-	if _scare:
-		_scare.visible = false
+	await get_tree().create_timer(1.35).timeout
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_build_death()
 	get_tree().paused = true
 

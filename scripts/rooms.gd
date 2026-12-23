@@ -17,6 +17,7 @@ var won := false
 var dead_run := false
 var locks_open := 0
 var _key_marks: Array = []
+var _busy: Array[Vector3] = []
 
 var _rng := RandomNumberGenerator.new()
 var _rects: Array[Dictionary] = []
@@ -68,11 +69,12 @@ func build() -> Vector3:
 	var start := _center(0)
 	var desk_at := start + Vector3(0.15, 0.0, -1.45)
 	crate = _desk(desk_at)
-	gun_point = desk_at + Vector3(-0.32, 0.78, 0.02)
-	_place_ammo(desk_at + Vector3(0.38, 0.62, 0.05))
-	_cup(desk_at + Vector3(0.02, 0.79, -0.18))
-	_sheet(desk_at + Vector3(0.22, 0.756, -0.16))
-	_clock(Vector3(0.14, 1.9, start.z + 0.2), Vector3(1, 0, 0))
+	var top := desk_at.y + 0.75
+	gun_point = desk_at + Vector3(-0.22, 0.78, 0.04)
+	_place_ammo(Vector3(desk_at.x + 0.36, top, desk_at.z + 0.06))
+	_cup(Vector3(desk_at.x + 0.02, top, desk_at.z - 0.16))
+	_sheet(Vector3(desk_at.x + 0.16, top + 0.004, desk_at.z - 0.08))
+	_clock(Vector3(0.145, 1.85, start.z + 0.4), Vector3(1, 0, 0))
 	return start + Vector3(0.0, 0.05, 1.45)
 
 
@@ -584,13 +586,6 @@ func _place_exit_mark(at: Vector3, inward: Vector3) -> void:
 	sign.outline_modulate = Color(0.02, 0.08, 0.03)
 	add_child(sign)
 	_face_label(sign, inward)
-	var glow := OmniLight3D.new()
-	glow.position = at
-	glow.light_color = Color(0.45, 1.0, 0.55)
-	glow.light_energy = 0.85
-	glow.omni_range = 3.6
-	glow.shadow_enabled = false
-	add_child(glow)
 
 
 func _place_keys() -> void:
@@ -627,27 +622,46 @@ func _place_keys() -> void:
 			spot = (corner as Vector3).lerp(mid, 0.38)
 		else:
 			spot += Vector3(0.85 * float((placed % 3) - 1), 0.0, 0.55 * float(placed / 3))
-		spot.x = clampf(spot.x, float(room.min_x) + 0.85, float(room.max_x) - 0.85)
-		spot.z = clampf(spot.z, float(room.min_z) + 0.85, float(room.max_z) - 0.85)
-		_drop_key(spot)
+		spot.x = clampf(spot.x, float(room.min_x) + 1.05, float(room.max_x) - 1.05)
+		spot.z = clampf(spot.z, float(room.min_z) + 1.05, float(room.max_z) - 1.05)
+		var surface := _side_table(spot)
+		_drop_key(Vector3(spot.x + _rng.randf_range(-0.08, 0.08), surface, spot.z + _rng.randf_range(-0.06, 0.06)))
+		_busy.append(spot)
 		placed += 1
 	_key_room = chosen[0]
 
 
-func _drop_key(at: Vector3) -> void:
+func _drop_key(surface: Vector3) -> void:
 	var root := Node3D.new()
-	root.position = at + Vector3(0.0, 0.46, 0.0)
+	root.position = surface + Vector3(0.0, 0.008, 0.0)
+	root.rotation.y = _rng.randf_range(0.0, TAU)
 	add_child(root)
-	var brass := _mat(Color(0.78, 0.62, 0.22), 0.35, 0.7)
-	brass.emission_enabled = true
-	brass.emission = Color(0.85, 0.65, 0.2)
-	brass.emission_energy_multiplier = 0.45
-	_part_on(root, Vector3(0.12, 0.08, 0.012), Vector3(0.0, 0.04, 0.0), brass)
-	_part_on(root, Vector3(0.045, 0.16, 0.012), Vector3(0.0, -0.08, 0.0), brass)
-	_part_on(root, Vector3(0.03, 0.04, 0.012), Vector3(0.03, -0.14, 0.0), brass)
-	var area := _use_area("key", "Take the key", root.position, Vector3(0.55, 0.45, 0.55))
+	var brass := _mat(Color(0.74, 0.58, 0.22), 0.32, 0.82)
+	var shaft := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = 0.0055
+	cyl.bottom_radius = 0.0055
+	cyl.height = 0.09
+	shaft.mesh = cyl
+	shaft.rotation.z = PI * 0.5
+	shaft.position = Vector3(0.02, 0.006, 0.0)
+	shaft.material_override = brass
+	root.add_child(shaft)
+	var bow := MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.008
+	ring.outer_radius = 0.02
+	ring.rings = 10
+	ring.ring_segments = 6
+	bow.mesh = ring
+	bow.position = Vector3(-0.032, 0.006, 0.0)
+	bow.material_override = brass
+	root.add_child(bow)
+	_part_on(root, Vector3(0.012, 0.007, 0.01), Vector3(0.055, 0.008, 0.008), brass)
+	_part_on(root, Vector3(0.01, 0.007, 0.01), Vector3(0.06, 0.008, -0.006), brass)
+	var area := _use_area("key", "Take the key", root.position + Vector3(0.0, 0.07, 0.0), Vector3(0.32, 0.1, 0.32))
 	area.set_meta("mesh", root)
-	_key_marks.append({"at": at, "node": root})
+	_key_marks.append({"at": surface, "node": root})
 
 
 func _part_on(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
@@ -694,7 +708,6 @@ func _begin_dark() -> void:
 	var audio := get_tree().get_first_node_in_group("audio")
 	if audio and audio.has_method("cut"):
 		audio.call("cut")
-	startled.emit()
 
 
 func _spawn_eyes(at: Vector3) -> void:
@@ -736,8 +749,8 @@ func _set_room(i: int, on: bool) -> void:
 	for entry in room.get("lights", []):
 		var mat: StandardMaterial3D = entry.mesh
 		var light: OmniLight3D = entry.light
-		mat.emission_energy_multiplier = 1.15 if on else 0.0
-		light.light_energy = 1.55 if on else 0.0
+		mat.emission_energy_multiplier = 1.35 if on else 0.0
+		light.light_energy = 2.8 if on else 0.0
 
 
 func _tick_flicker(delta: float) -> void:
@@ -956,11 +969,15 @@ func _fixture(at: Vector3, long_along_x: bool) -> Dictionary:
 	var light := OmniLight3D.new()
 	light.position = at + Vector3(0, -0.16, 0)
 	light.light_color = Color(1.0, 0.95, 0.82)
-	light.light_energy = 1.55
-	light.omni_range = 7.5
-	light.omni_attenuation = 1.3
+	light.light_energy = 2.8
+	light.omni_range = 12.0
+	light.omni_attenuation = 0.85
 	light.shadow_enabled = false
 	add_child(light)
+	var house := _mat(Color(0.18, 0.17, 0.16), 0.45, 0.4)
+	var cap := Vector3(0.08, 0.04, 0.26) if long_along_x else Vector3(0.26, 0.04, 0.08)
+	_slab(at + (Vector3(-0.62, 0.03, 0) if long_along_x else Vector3(0, 0.03, -0.62)), cap, house, false)
+	_slab(at + (Vector3(0.62, 0.03, 0) if long_along_x else Vector3(0, 0.03, 0.62)), cap, house, false)
 	return {"mesh": mat, "light": light}
 
 
@@ -1084,7 +1101,7 @@ func _clear_corner(room: Dictionary) -> Variant:
 		Vector3(float(room.max_x) - inset, 0.0, float(room.max_z) - inset),
 	]
 	for p in pts:
-		if _clear_of_doors(p, 1.9):
+		if _clear_of_doors(p, 1.9) and not _near_busy(p, 1.6):
 			return p
 	return null
 
@@ -1104,11 +1121,16 @@ func _hall_pipes(room: Dictionary) -> void:
 	var cz := (float(room.min_z) + float(room.max_z)) * 0.5
 	var sx := float(room.max_x) - float(room.min_x)
 	var sz := float(room.max_z) - float(room.min_z)
-	var mat := _mat(Color(0.48, 0.45, 0.4), 0.42, 0.62)
+	var mat := _mat(Color(0.42, 0.4, 0.38), 0.4, 0.7)
+	var strap := _mat(Color(0.3, 0.28, 0.26), 0.5, 0.5)
 	if sx > sz:
-		_slab(Vector3(cx, 2.58, float(room.min_z) + 0.2), Vector3(maxf(sx - 1.5, 0.4), 0.07, 0.07), mat, false)
+		_slab(Vector3(cx, 3.05, float(room.min_z) + 0.18), Vector3(maxf(sx - 1.2, 0.4), 0.06, 0.06), mat, false)
+		_slab(Vector3(float(room.min_x) + 1.2, 3.12, float(room.min_z) + 0.18), Vector3(0.04, 0.12, 0.04), strap, false)
+		_slab(Vector3(float(room.max_x) - 1.2, 3.12, float(room.min_z) + 0.18), Vector3(0.04, 0.12, 0.04), strap, false)
 	else:
-		_slab(Vector3(float(room.min_x) + 0.2, 2.58, cz), Vector3(0.07, 0.07, maxf(sz - 1.5, 0.4)), mat, false)
+		_slab(Vector3(float(room.min_x) + 0.18, 3.05, cz), Vector3(0.06, 0.06, maxf(sz - 1.2, 0.4)), mat, false)
+		_slab(Vector3(float(room.min_x) + 0.18, 3.12, float(room.min_z) + 1.2), Vector3(0.04, 0.12, 0.04), strap, false)
+		_slab(Vector3(float(room.min_x) + 0.18, 3.12, float(room.max_z) - 1.2), Vector3(0.04, 0.12, 0.04), strap, false)
 
 
 func _place_note(at: Vector3, text: String) -> void:
@@ -1148,7 +1170,14 @@ func _place_note(at: Vector3, text: String) -> void:
 	paper.position = pos
 	add_child(paper)
 	_face_label(paper, facing)
-	var area := _use_area("note", "Read", pos + facing * 0.28, Vector3(0.5, 0.45, 0.5))
+	var tack := MeshInstance3D.new()
+	var pin := BoxMesh.new()
+	pin.size = Vector3(0.03, 0.03, 0.02)
+	tack.mesh = pin
+	tack.material_override = _mat(Color(0.15, 0.13, 0.12), 0.4, 0.3)
+	tack.position = pos + Vector3(0.0, 0.12, 0.0) + facing * 0.01
+	add_child(tack)
+	var area := _use_area("note", "Read", pos + facing * 0.22, Vector3(0.46, 0.4, 0.36))
 	area.set_meta("text", text)
 
 
@@ -1185,32 +1214,89 @@ func _face_label(node: Node3D, toward: Vector3) -> void:
 		(node as Label3D).set_draw_flag(Label3D.FLAG_DOUBLE_SIDED, false)
 
 
-func _place_ammo(at: Vector3) -> void:
+func _near_busy(at: Vector3, margin: float) -> bool:
+	for p in _busy:
+		if Vector2(at.x, at.z).distance_to(Vector2(p.x, p.z)) < margin:
+			return true
+	return false
+
+
+func _side_table(at: Vector3) -> float:
+	var wood := Color(0.4, 0.27, 0.15)
+	var leg := Color(0.22, 0.15, 0.09)
+	_prop_box(at + Vector3(0.0, 0.72, 0.0), Vector3(0.78, 0.045, 0.5), wood)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_prop_box(at + Vector3(sx * 0.32, 0.35, sz * 0.19), Vector3(0.045, 0.7, 0.045), leg)
+	_slab(at + Vector3(0.0, 0.66, 0.22), Vector3(0.68, 0.05, 0.02), _mat(leg, 0.8, 0.04), false)
+	_slab(at + Vector3(0.0, 0.52, 0.0), Vector3(0.52, 0.1, 0.36), _mat(Color(0.32, 0.2, 0.12), 0.75, 0.05), false)
+	_slab(at + Vector3(0.0, 0.52, 0.16), Vector3(0.06, 0.02, 0.02), _mat(Color(0.55, 0.48, 0.32), 0.4, 0.6), false)
+	return at.y + 0.743
+
+
+func _place_ammo(surface: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = surface + Vector3(0.0, 0.045, 0.0)
+	add_child(root)
 	var box := MeshInstance3D.new()
 	var mesh := BoxMesh.new()
-	mesh.size = Vector3(0.22, 0.1, 0.14)
+	mesh.size = Vector3(0.2, 0.09, 0.13)
 	box.mesh = mesh
-	box.material_override = _mat(Color(0.25, 0.32, 0.16), 0.55, 0.28)
-	box.position = at + Vector3(0.0, 0.18, 0.0)
-	add_child(box)
-	var area := _use_area("ammo", "Take the rounds", box.position, Vector3(0.5, 0.35, 0.45))
-	area.set_meta("mesh", box)
+	box.material_override = _mat(Color(0.28, 0.33, 0.18), 0.55, 0.2)
+	root.add_child(box)
+	_part_on(root, Vector3(0.16, 0.012, 0.09), Vector3(0.0, 0.04, 0.0), _mat(Color(0.55, 0.5, 0.32), 0.45, 0.35))
+	_part_on(root, Vector3(0.04, 0.05, 0.012), Vector3(0.0, 0.0, 0.06), _mat(Color(0.15, 0.16, 0.1), 0.6, 0.1))
+	var area := _use_area("ammo", "Take the rounds", root.position, Vector3(0.4, 0.22, 0.36))
+	area.set_meta("mesh", root)
 
 
 func _desk(at: Vector3) -> StaticBody3D:
-	return _prop_box(at + Vector3(0.0, 0.38, 0.0), Vector3(1.4, 0.74, 0.64), Color(0.4, 0.28, 0.15))
+	var body := StaticBody3D.new()
+	body.collision_layer = 1
+	body.position = at + Vector3(0.0, 0.38, 0.0)
+	var wood := _mat(Color(0.42, 0.28, 0.16), 0.72, 0.05)
+	var dark := _mat(Color(0.24, 0.16, 0.1), 0.8, 0.04)
+	var metal := _mat(Color(0.55, 0.5, 0.4), 0.35, 0.7)
+	_part_on(body, Vector3(1.46, 0.05, 0.7), Vector3(0.0, 0.345, 0.0), wood)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_part_on(body, Vector3(0.06, 0.72, 0.06), Vector3(sx * 0.64, -0.04, sz * 0.26), dark)
+	_part_on(body, Vector3(1.2, 0.16, 0.5), Vector3(0.0, 0.16, 0.0), dark)
+	_part_on(body, Vector3(0.08, 0.03, 0.02), Vector3(0.0, 0.16, 0.26), metal)
+	_part_on(body, Vector3(1.3, 0.04, 0.04), Vector3(0.0, 0.28, 0.3), dark)
+	var col := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.46, 0.76, 0.7)
+	col.shape = shape
+	body.add_child(col)
+	add_child(body)
+	return body
 
 
-func _cup(at: Vector3) -> void:
+func _cup(surface: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = surface
+	add_child(root)
 	var mi := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.04
-	cyl.bottom_radius = 0.032
+	cyl.top_radius = 0.038
+	cyl.bottom_radius = 0.03
 	cyl.height = 0.08
 	mi.mesh = cyl
-	mi.material_override = _mat(Color(0.78, 0.79, 0.8), 0.22, 0.55)
-	mi.position = at
-	add_child(mi)
+	mi.material_override = _mat(Color(0.78, 0.8, 0.82), 0.18, 0.65)
+	mi.position = Vector3(0.0, 0.04, 0.0)
+	root.add_child(mi)
+	var handle := MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.012
+	ring.outer_radius = 0.022
+	ring.rings = 8
+	ring.ring_segments = 6
+	handle.mesh = ring
+	handle.rotation.z = PI * 0.5
+	handle.position = Vector3(0.046, 0.045, 0.0)
+	handle.material_override = _mat(Color(0.72, 0.74, 0.76), 0.22, 0.6)
+	root.add_child(handle)
 
 
 func _sheet(at: Vector3) -> void:
@@ -1240,44 +1326,102 @@ func _clock(at: Vector3, facing: Vector3) -> void:
 	plate.mesh = box
 	plate.material_override = _mat(Color(0.9, 0.86, 0.74), 0.35, 0.08)
 	root.add_child(plate)
+	for i in 12:
+		var tick := MeshInstance3D.new()
+		var mark := BoxMesh.new()
+		var ang := float(i) / 12.0 * TAU
+		mark.size = Vector3(0.012, 0.04 if i % 3 == 0 else 0.02, 0.008)
+		tick.mesh = mark
+		tick.position = Vector3(sin(ang) * 0.16, cos(ang) * 0.16, -0.03)
+		tick.rotation.z = -ang
+		tick.material_override = _mat(Color(0.12, 0.1, 0.08), 0.5, 0.2)
+		root.add_child(tick)
 	_clock_hand = Node3D.new()
 	root.add_child(_clock_hand)
 	var hand := MeshInstance3D.new()
 	var needle := BoxMesh.new()
-	needle.size = Vector3(0.018, 0.16, 0.012)
+	needle.size = Vector3(0.012, 0.15, 0.008)
 	hand.mesh = needle
-	hand.position = Vector3(0.0, 0.07, -0.03)
+	hand.position = Vector3(0.0, 0.06, -0.034)
 	hand.material_override = _mat(Color(0.12, 0.1, 0.08), 0.45, 0.2)
 	_clock_hand.add_child(hand)
+	var hour := MeshInstance3D.new()
+	var short := BoxMesh.new()
+	short.size = Vector3(0.016, 0.09, 0.008)
+	hour.mesh = short
+	hour.position = Vector3(0.03, 0.02, -0.036)
+	hour.rotation.z = -1.1
+	hour.material_override = _mat(Color(0.2, 0.16, 0.12), 0.45, 0.2)
+	root.add_child(hour)
 
 
 func _radio(at: Vector3) -> void:
-	_prop_box(at + Vector3(0.0, 0.28, 0.0), Vector3(0.62, 0.56, 0.42), Color(0.32, 0.24, 0.14))
-	var set := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.32, 0.14, 0.12)
-	set.mesh = box
-	var mat := _mat(Color(0.16, 0.14, 0.12), 0.45, 0.35)
-	mat.emission_enabled = true
-	mat.emission = Color(0.55, 0.18, 0.1)
-	mat.emission_energy_multiplier = 0.35
-	set.material_override = mat
-	set.position = at + Vector3(0.0, 0.64, 0.0)
+	var wood := Color(0.33, 0.22, 0.13)
+	_prop_box(at + Vector3(0.0, 0.28, 0.0), Vector3(0.62, 0.56, 0.4), wood)
+	var top := at.y + 0.56
+	var set := Node3D.new()
+	set.position = Vector3(at.x, top, at.z)
 	add_child(set)
+	var body_mat := _mat(Color(0.16, 0.15, 0.14), 0.45, 0.35)
+	_part_on(set, Vector3(0.36, 0.16, 0.16), Vector3(0.0, 0.08, 0.0), body_mat)
+	var speaker := MeshInstance3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.045
+	disc.bottom_radius = 0.045
+	disc.height = 0.02
+	speaker.mesh = disc
+	speaker.rotation.x = PI * 0.5
+	speaker.position = Vector3(-0.08, 0.08, -0.08)
+	speaker.material_override = _mat(Color(0.08, 0.08, 0.08), 0.7, 0.1)
+	set.add_child(speaker)
+	var dial := MeshInstance3D.new()
+	var knob := CylinderMesh.new()
+	knob.top_radius = 0.018
+	knob.bottom_radius = 0.018
+	knob.height = 0.02
+	dial.mesh = knob
+	dial.rotation.x = PI * 0.5
+	dial.position = Vector3(0.1, 0.09, -0.08)
+	var dial_mat := _mat(Color(0.45, 0.16, 0.1), 0.4, 0.3)
+	dial.material_override = dial_mat
+	set.add_child(dial)
+	var ant := MeshInstance3D.new()
+	var rod := CylinderMesh.new()
+	rod.top_radius = 0.004
+	rod.bottom_radius = 0.004
+	rod.height = 0.22
+	ant.mesh = rod
+	ant.position = Vector3(0.14, 0.27, 0.0)
+	ant.rotation.z = -0.4
+	ant.material_override = _mat(Color(0.6, 0.58, 0.52), 0.3, 0.8)
+	set.add_child(ant)
 	var audio := get_tree().get_first_node_in_group("audio")
 	if audio and audio.has_method("attach_radio"):
 		audio.call("attach_radio", set.global_position)
 
 
 func _chair(at: Vector3) -> void:
-	_prop_box(at + Vector3(0.0, 0.22, 0.0), Vector3(0.4, 0.42, 0.4), Color(0.33, 0.25, 0.16))
-	_slab(at + Vector3(0.0, 0.58, 0.16), Vector3(0.4, 0.36, 0.06), _mat(Color(0.33, 0.25, 0.16), 0.8, 0.02), false)
+	var wood := Color(0.36, 0.24, 0.14)
+	var dark := Color(0.22, 0.14, 0.09)
+	_prop_box(at + Vector3(0.0, 0.46, 0.0), Vector3(0.42, 0.04, 0.42), wood)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_prop_box(at + Vector3(sx * 0.16, 0.22, sz * 0.16), Vector3(0.04, 0.44, 0.04), dark)
+	_prop_box(at + Vector3(-0.16, 0.74, 0.16), Vector3(0.04, 0.52, 0.04), dark)
+	_prop_box(at + Vector3(0.16, 0.74, 0.16), Vector3(0.04, 0.52, 0.04), dark)
+	_prop_box(at + Vector3(0.0, 0.86, 0.16), Vector3(0.32, 0.035, 0.025), wood)
+	_prop_box(at + Vector3(0.0, 0.72, 0.16), Vector3(0.32, 0.035, 0.025), wood)
+	_prop_box(at + Vector3(0.0, 0.6, 0.16), Vector3(0.32, 0.035, 0.025), wood)
 
 
 func _bench(at: Vector3) -> void:
-	_prop_box(at + Vector3(0.0, 0.28, 0.0), Vector3(1.25, 0.1, 0.36), Color(0.42, 0.31, 0.16))
-	_prop_box(at + Vector3(-0.52, 0.14, 0.0), Vector3(0.08, 0.28, 0.3), Color(0.3, 0.22, 0.13))
-	_prop_box(at + Vector3(0.52, 0.14, 0.0), Vector3(0.08, 0.28, 0.3), Color(0.3, 0.22, 0.13))
+	var wood := Color(0.4, 0.28, 0.16)
+	var dark := Color(0.26, 0.17, 0.1)
+	_prop_box(at + Vector3(0.0, 0.46, 0.0), Vector3(1.2, 0.05, 0.36), wood)
+	for sx in [-1.0, 1.0]:
+		_prop_box(at + Vector3(sx * 0.5, 0.22, -0.12), Vector3(0.06, 0.44, 0.06), dark)
+		_prop_box(at + Vector3(sx * 0.5, 0.22, 0.12), Vector3(0.06, 0.44, 0.06), dark)
+	_prop_box(at + Vector3(0.0, 0.16, 0.0), Vector3(0.9, 0.04, 0.04), dark)
 
 
 func _prop_box(at: Vector3, size: Vector3, color: Color) -> StaticBody3D:

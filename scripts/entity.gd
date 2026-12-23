@@ -17,14 +17,16 @@ var _rknee: Node3D
 var _larm: Node3D
 var _rarm: Node3D
 var _head: Node3D
-var _glow: OmniLight3D
+var _jaw: Node3D
+var _scaring := false
+var _lunged := false
 var _phase := 0.0
 var _frozen := false
 var _was_frozen := false
 var _step := 0
 var _stuck := 0.0
 var _bias := 0.0
-const EYE_Y := 2.58
+const EYE_Y := 2.57
 
 
 func setup(who: Node3D, world: Node, is_fast: bool = false) -> void:
@@ -44,42 +46,71 @@ func setup(who: Node3D, world: Node, is_fast: bool = false) -> void:
 	add_child(col)
 	_rig = Node3D.new()
 	add_child(_rig)
-	var skin := _mat(Color(0.09, 0.075, 0.06), 0.78, 0.0)
-	var dark := _mat(Color(0.04, 0.032, 0.028), 0.9, 0.0)
-	_lleg = _limb(_rig, Vector3(0.07, 0.78, 0.07), Vector3(-0.07, 1.42, 0.0), skin)
-	_rleg = _limb(_rig, Vector3(0.07, 0.78, 0.07), Vector3(0.07, 1.42, 0.0), skin)
-	_lknee = _limb(_lleg, Vector3(0.055, 0.62, 0.055), Vector3(0.0, -0.78, 0.0), dark)
-	_rknee = _limb(_rleg, Vector3(0.055, 0.62, 0.055), Vector3(0.0, -0.78, 0.0), dark)
-	_part(_lknee, Vector3(0.08, 0.04, 0.14), Vector3(0.0, -0.64, 0.04), dark)
-	_part(_rknee, Vector3(0.08, 0.04, 0.14), Vector3(0.0, -0.64, 0.04), dark)
+	var skin := _mat(Color(0.56, 0.52, 0.46), 0.78, 0.0)
+	var deep := _mat(Color(0.24, 0.2, 0.18), 0.9, 0.0)
+	var bone := _mat(Color(0.7, 0.66, 0.56), 0.48, 0.05)
+	var mouth := _mat(Color(0.16, 0.04, 0.04), 0.95, 0.0)
+	_lleg = _limb(_rig, Vector3(0.048, 0.68, 0.048), Vector3(-0.08, 1.36, 0.0), skin)
+	_rleg = _limb(_rig, Vector3(0.048, 0.68, 0.048), Vector3(0.08, 1.36, 0.0), deep)
+	_lknee = _limb(_lleg, Vector3(0.036, 0.64, 0.036), Vector3(0.0, -0.68, 0.0), skin)
+	_rknee = _limb(_rleg, Vector3(0.036, 0.64, 0.036), Vector3(0.0, -0.68, 0.0), deep)
+	_part(_lleg, Vector3(0.055, 0.045, 0.05), Vector3(0.0, -0.66, -0.02), bone)
+	_part(_rleg, Vector3(0.055, 0.045, 0.05), Vector3(0.0, -0.66, -0.02), bone)
+	_part(_lknee, Vector3(0.07, 0.03, 0.16), Vector3(0.0, -0.62, -0.03), deep)
+	_part(_rknee, Vector3(0.07, 0.03, 0.16), Vector3(0.0, -0.62, -0.03), deep)
+	for i in 3:
+		_part(_lknee, Vector3(0.014, 0.016, 0.035), Vector3(-0.018 + float(i) * 0.018, -0.62, -0.12), bone)
+		_part(_rknee, Vector3(0.014, 0.016, 0.035), Vector3(-0.018 + float(i) * 0.018, -0.62, -0.12), bone)
 	_torso = Node3D.new()
+	_torso.position = Vector3(0.0, 1.48, 0.0)
 	_rig.add_child(_torso)
-	_part(_torso, Vector3(0.2, 0.86, 0.11), Vector3(0.0, 1.92, 0.0), skin)
-	_part(_torso, Vector3(0.16, 0.22, 0.08), Vector3(0.0, 2.28, 0.0), dark)
-	_larm = _limb(_torso, Vector3(0.045, 0.7, 0.045), Vector3(-0.14, 2.22, 0.0), skin)
-	_rarm = _limb(_torso, Vector3(0.045, 0.7, 0.045), Vector3(0.14, 2.22, 0.0), skin)
-	var lfore := _limb(_larm, Vector3(0.035, 0.74, 0.035), Vector3(0.0, -0.7, 0.0), dark)
-	var rfore := _limb(_rarm, Vector3(0.035, 0.74, 0.035), Vector3(0.0, -0.7, 0.0), dark)
-	_fingers(lfore, -1.0)
-	_fingers(rfore, 1.0)
+	_part(_torso, Vector3(0.15, 0.11, 0.09), Vector3(0.0, -0.02, 0.0), deep)
+	_part(_torso, Vector3(0.11, 0.4, 0.065), Vector3(0.0, 0.26, 0.0), skin)
+	for i in 5:
+		var ly := 0.14 + float(i) * 0.072
+		var wide := 0.12 + float(i) * 0.014
+		_part(_torso, Vector3(wide, 0.02, 0.08), Vector3(0.0, ly, 0.01), bone)
+	_part(_torso, Vector3(0.03, 0.46, 0.028), Vector3(0.0, 0.3, 0.048), deep)
+	_part(_torso, Vector3(0.22, 0.022, 0.028), Vector3(0.0, 0.6, 0.008), bone)
+	_part(_torso, Vector3(0.055, 0.045, 0.045), Vector3(-0.12, 0.64, 0.0), bone)
+	_part(_torso, Vector3(0.045, 0.04, 0.04), Vector3(0.11, 0.6, 0.0), bone)
+	_larm = _limb(_torso, Vector3(0.034, 0.58, 0.034), Vector3(-0.14, 0.64, 0.0), skin)
+	_rarm = _limb(_torso, Vector3(0.03, 0.62, 0.03), Vector3(0.13, 0.6, 0.0), deep)
+	var lfore := _limb(_larm, Vector3(0.026, 0.7, 0.026), Vector3(0.0, -0.58, 0.0), skin)
+	var rfore := _limb(_rarm, Vector3(0.024, 0.74, 0.024), Vector3(0.0, -0.62, 0.0), deep)
+	_part(_larm, Vector3(0.042, 0.038, 0.042), Vector3(0.0, -0.56, 0.0), bone)
+	_part(_rarm, Vector3(0.038, 0.038, 0.038), Vector3(0.0, -0.6, 0.0), bone)
+	_hand(lfore, -1.0, -0.7, skin, bone)
+	_hand(rfore, 1.0, -0.74, skin, bone)
+	_part(_torso, Vector3(0.042, 0.26, 0.04), Vector3(0.0, 0.8, 0.01), skin)
+	_part(_torso, Vector3(0.016, 0.2, 0.016), Vector3(-0.02, 0.78, 0.02), deep)
+	_part(_torso, Vector3(0.016, 0.2, 0.016), Vector3(0.02, 0.78, 0.02), deep)
 	_head = Node3D.new()
-	_head.position = Vector3(0.0, 2.46, 0.02)
+	_head.position = Vector3(0.0, 1.0, 0.03)
 	_torso.add_child(_head)
-	_part(_head, Vector3(0.13, 0.32, 0.12), Vector3(0.0, 0.12, 0.0), skin)
-	_eye(_head, Vector3(-0.035, 0.16, -0.06))
-	_eye(_head, Vector3(0.035, 0.16, -0.06))
-	_glow = OmniLight3D.new()
-	_glow.position = Vector3(0.0, 0.16, -0.05)
-	_glow.light_color = Color(1.0, 0.9, 0.62)
-	_glow.light_energy = 0.35
-	_glow.omni_range = 2.4
-	_glow.shadow_enabled = false
-	_head.add_child(_glow)
+	_part(_head, Vector3(0.1, 0.24, 0.1), Vector3(0.0, 0.08, 0.0), skin)
+	_part(_head, Vector3(0.075, 0.07, 0.12), Vector3(0.0, 0.2, 0.012), skin)
+	_part(_head, Vector3(0.09, 0.028, 0.035), Vector3(0.0, 0.1, -0.05), bone)
+	_part(_head, Vector3(0.028, 0.055, 0.02), Vector3(-0.04, 0.02, -0.035), deep)
+	_part(_head, Vector3(0.028, 0.055, 0.02), Vector3(0.04, 0.02, -0.035), deep)
+	_part(_head, Vector3(0.028, 0.022, 0.018), Vector3(-0.028, 0.07, -0.048), deep)
+	_part(_head, Vector3(0.028, 0.022, 0.018), Vector3(0.028, 0.07, -0.048), deep)
+	_eye(_head, Vector3(-0.028, 0.07, -0.06))
+	_eye(_head, Vector3(0.028, 0.07, -0.06))
+	_part(_head, Vector3(0.046, 0.028, 0.02), Vector3(0.0, -0.012, -0.05), mouth)
+	_part(_head, Vector3(0.038, 0.01, 0.01), Vector3(0.0, 0.002, -0.058), bone)
+	_jaw = Node3D.new()
+	_jaw.position = Vector3(0.0, -0.02, -0.02)
+	_head.add_child(_jaw)
+	_part(_jaw, Vector3(0.065, 0.04, 0.06), Vector3(0.0, -0.02, -0.01), skin)
 	if fast:
 		speed = 1.9
 
 
 func _physics_process(delta: float) -> void:
+	if _scaring:
+		_scare_pose(delta)
+		return
 	if dead or _player == null:
 		return
 	var player_pos: Vector3 = _player.global_position
@@ -135,8 +166,57 @@ func _physics_process(delta: float) -> void:
 		if mat:
 			mat.emission_energy_multiplier = (9.0 if _frozen else 4.2) + pulse * 3.0
 		eye.scale = Vector3.ONE * (1.45 if _frozen else 1.0)
-	if _glow:
-		_glow.light_energy = 1.4 if _frozen else 0.4
+
+
+func _scare_pose(delta: float) -> void:
+	if _player == null:
+		return
+	if not _lunged:
+		_lunged = true
+		var origin: Vector3 = _player.global_position
+		var flat := global_position - origin
+		flat.y = 0.0
+		if flat.length() < 0.05:
+			flat = Vector3(0.0, 0.0, 0.95)
+		else:
+			flat = flat.normalized() * 0.95
+		global_position = Vector3(origin.x + flat.x, global_position.y, origin.z + flat.z)
+		look_at(global_position + flat.normalized(), Vector3.UP)
+	var cam := _player.get_node_or_null("Camera3D") as Node3D
+	var aim: Vector3 = _player.global_position + Vector3(0.0, 1.45, 0.0)
+	if cam:
+		aim = cam.global_position
+	var to_cam := aim - global_position
+	to_cam.y = 0.0
+	if to_cam.length() > 0.05:
+		look_at(global_position + to_cam.normalized(), Vector3.UP)
+	velocity = Vector3(0.0, -4.0, 0.0)
+	move_and_slide()
+	var blend := 1.0 - exp(-14.0 * delta)
+	if _torso:
+		_torso.rotation.x = lerpf(_torso.rotation.x, -0.78, blend)
+	if _head:
+		_head.rotation.x = lerpf(_head.rotation.x, 0.22, blend)
+		_head.rotation.z = sin(Time.get_ticks_msec() * 0.05) * 0.16
+	if _larm:
+		_larm.rotation.x = lerpf(_larm.rotation.x, -1.55, blend)
+		_larm.rotation.z = lerpf(_larm.rotation.z, 0.7, blend)
+	if _rarm:
+		_rarm.rotation.x = lerpf(_rarm.rotation.x, -1.55, blend)
+		_rarm.rotation.z = lerpf(_rarm.rotation.z, -0.7, blend)
+	if _jaw:
+		_jaw.rotation.x = lerpf(_jaw.rotation.x, 0.7, blend)
+	for eye in _eyes:
+		eye.scale = Vector3.ONE * 1.85
+		var mat := eye.material_override as StandardMaterial3D
+		if mat:
+			mat.emission_energy_multiplier = 16.0
+
+
+func face_point() -> Vector3:
+	if _head and is_instance_valid(_head):
+		return _head.to_global(Vector3(0.0, 0.06, -0.07))
+	return global_position + Vector3(0.0, EYE_Y, 0.0)
 
 
 func _animate(delta: float, dist: float) -> void:
@@ -226,10 +306,11 @@ func _clear_to_player() -> bool:
 	return space.intersect_ray(query).is_empty()
 
 
-func _fingers(fore: Node3D, side: float) -> void:
-	var mat := _mat(Color(0.05, 0.04, 0.035), 0.85, 0.0)
-	for i in 3:
-		_part(fore, Vector3(0.012, 0.16, 0.012), Vector3(side * 0.016, -0.72, -0.02 + float(i) * 0.02), mat)
+func _hand(fore: Node3D, side: float, wrist: float, skin: Material, bone: Material) -> void:
+	_part(fore, Vector3(0.04, 0.045, 0.02), Vector3(side * 0.008, wrist, -0.008), skin)
+	for i in 4:
+		_part(fore, Vector3(0.009, 0.15, 0.009), Vector3(side * 0.01, wrist - 0.09, -0.018 + float(i) * 0.012), bone)
+	_part(fore, Vector3(0.01, 0.07, 0.01), Vector3(side * 0.028, wrist - 0.02, -0.016), bone)
 
 
 func damage() -> bool:
@@ -248,13 +329,9 @@ func _catch() -> void:
 	if dead:
 		return
 	dead = true
-	if _player:
-		_player.recoil_pitch = float(_player.get("recoil_pitch")) + 0.28
-		_player.kick_fov = 7.0
-		_player.recoil_roll = float(_player.get("recoil_roll")) + 0.08
+	_scaring = true
 	if _world and _world.has_method("on_caught"):
 		_world.call("on_caught")
-	queue_free()
 
 
 func _limb(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> Node3D:
