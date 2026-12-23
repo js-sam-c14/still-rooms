@@ -17,6 +17,11 @@ var _note: PanelContainer
 var _hit: ColorRect
 var _stam_fill: ColorRect
 var _batt_fill: ColorRect
+var _objective: Label
+var _note_label: Label
+var _hurt: ColorRect
+var _win: CanvasLayer
+var _rooms: Node
 
 
 func _ready() -> void:
@@ -26,16 +31,23 @@ func _ready() -> void:
 	rooms.name = "Rooms"
 	add_child(rooms)
 	var spawn: Vector3 = rooms.build()
+	_rooms = rooms
+	if rooms.has_signal("escaped"):
+		rooms.connect("escaped", _on_escaped)
+	if rooms.has_signal("jolted"):
+		rooms.connect("jolted", _on_jolted)
 	_player = _make_player()
 	_player.position = spawn
+	_player.level = rooms
 	add_child(_player)
 	rooms.bind_player(_player)
 	var gun: Node3D = _world_pistol()
-	gun.position = spawn + Vector3(1.35, 0.86, -2.55)
+	var spot: Vector3 = rooms.gun_point
+	gun.position = spot
 	add_child(gun)
 	_player.world_gun = gun
 	_player.crate_body = rooms.crate
-	_add_interact("gun", "Take the pistol", 0.0, spawn.x + 0.9, spawn.x + 1.9, 0.7, 1.25, spawn.z - 3.05, spawn.z - 2.05)
+	_add_interact("gun", "Take the pistol", 0.0, spot.x - 0.55, spot.x + 0.55, spot.y - 0.35, spot.y + 0.45, spot.z - 0.55, spot.z + 0.55)
 	_player.prompt_changed.connect(_on_prompt)
 	_player.ammo_changed.connect(_on_ammo)
 	_player.note_changed.connect(_on_note)
@@ -51,12 +63,16 @@ func _process(delta: float) -> void:
 		_door.position.y = lerpf(_door.position.y, _door_base_y + target, 1.0 - exp(-5.0 * delta))
 	if _hit and _hit.modulate.a > 0.0:
 		_hit.modulate.a = maxf(_hit.modulate.a - delta * 4.0, 0.0)
+	if _hurt and _hurt.modulate.a > 0.0:
+		_hurt.modulate.a = maxf(_hurt.modulate.a - delta * 0.65, 0.0)
 	if _player and _stam_fill:
 		var stamina: float = _player.stamina
 		var battery: float = _player.battery
-		_stam_fill.offset_right = 28.0 + 118.0 * clampf(stamina / 100.0, 0.0, 1.0)
-		_batt_fill.offset_right = 28.0 + 118.0 * clampf(battery / 100.0, 0.0, 1.0)
+		_stam_fill.offset_right = 28.0 + 240.0 * clampf(stamina / 100.0, 0.0, 1.0)
+		_batt_fill.offset_right = 28.0 + 120.0 * clampf(battery / 100.0, 0.0, 1.0)
 		_batt_fill.color = Color(0.96, 0.9, 0.68) if _player.light_on else Color(0.42, 0.38, 0.28)
+	if _rooms and _objective:
+		_objective.text = str(_rooms.objective)
 
 
 func _build_environment() -> void:
@@ -361,10 +377,10 @@ func _build_hud() -> void:
 	_hit.add_child(hit_v)
 	_note = PanelContainer.new()
 	_note.set_anchors_preset(Control.PRESET_CENTER)
-	_note.offset_left = -220
-	_note.offset_top = -90
-	_note.offset_right = 220
-	_note.offset_bottom = 90
+	_note.offset_left = -280
+	_note.offset_top = -140
+	_note.offset_right = 280
+	_note.offset_bottom = 140
 	_note.visible = false
 	_note.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
@@ -373,11 +389,11 @@ func _build_hud() -> void:
 	style.set_border_width_all(1)
 	style.set_content_margin_all(18)
 	_note.add_theme_stylebox_override("panel", style)
-	var note_label := Label.new()
-	note_label.text = "NOTE\n\n" + NOTE + "\n\nE"
-	note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	note_label.add_theme_color_override("font_color", Color("e7e2d8"))
-	_note.add_child(note_label)
+	_note_label = Label.new()
+	_note_label.text = "NOTE\n\n" + NOTE + "\n\nE"
+	_note_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_note_label.add_theme_color_override("font_color", Color("e7e2d8"))
+	_note.add_child(_note_label)
 	root.add_child(_note)
 	var vhs_layer := CanvasLayer.new()
 	vhs_layer.layer = 8
@@ -389,20 +405,38 @@ func _build_hud() -> void:
 	shader_mat.shader = load("res://shaders/vhs.gdshader")
 	vhs.material = shader_mat
 	vhs_layer.add_child(vhs)
-	_stam_fill = _meter(root, 78.0, "SPRINT", Color(0.78, 0.74, 0.62))
-	_batt_fill = _meter(root, 48.0, "LIGHT", Color(0.42, 0.38, 0.28))
+	_stam_fill = _meter(root, 118.0, "SPRINT", Color(0.86, 0.78, 0.55), 240.0, 16.0, 18)
+	_batt_fill = _meter(root, 58.0, "LIGHT", Color(0.42, 0.38, 0.28), 120.0, 6.0, 11)
+	_objective = Label.new()
+	_objective.text = "Find the brass key"
+	_objective.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_objective.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_objective.offset_left = -240
+	_objective.offset_top = 18
+	_objective.offset_right = 240
+	_objective.offset_bottom = 52
+	_objective.add_theme_font_size_override("font_size", 22)
+	_objective.add_theme_color_override("font_color", Color(0.93, 0.86, 0.62))
+	_objective.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hurt = ColorRect.new()
+	_hurt.color = Color(0.55, 0.02, 0.02, 1.0)
+	_hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hurt.modulate.a = 0.0
+	root.add_child(_hurt)
+	root.add_child(_objective)
 
 
-func _meter(root: Control, from_bottom: float, title: String, color: Color) -> ColorRect:
+func _meter(root: Control, from_bottom: float, title: String, color: Color, width: float = 118.0, thick: float = 5.0, font_size: int = 11) -> ColorRect:
 	var label := Label.new()
 	label.text = title
 	label.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	label.offset_left = 28
-	label.offset_top = -from_bottom - 16
-	label.offset_right = 160
+	label.offset_top = -from_bottom - 8 - font_size
+	label.offset_right = 28 + width
 	label.offset_bottom = -from_bottom
-	label.add_theme_font_size_override("font_size", 11)
-	label.add_theme_color_override("font_color", Color(0.72, 0.68, 0.58))
+	label.add_theme_font_size_override("font_size", font_size)
+	label.add_theme_color_override("font_color", Color(0.78, 0.72, 0.58))
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(label)
 	var back := ColorRect.new()
@@ -410,8 +444,8 @@ func _meter(root: Control, from_bottom: float, title: String, color: Color) -> C
 	back.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	back.offset_left = 28
 	back.offset_top = -from_bottom
-	back.offset_right = 146
-	back.offset_bottom = -from_bottom + 5
+	back.offset_right = 28 + width
+	back.offset_bottom = -from_bottom + thick
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(back)
 	var fill := ColorRect.new()
@@ -419,8 +453,8 @@ func _meter(root: Control, from_bottom: float, title: String, color: Color) -> C
 	fill.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	fill.offset_left = 28
 	fill.offset_top = -from_bottom
-	fill.offset_right = 146
-	fill.offset_bottom = -from_bottom + 5
+	fill.offset_right = 28 + width
+	fill.offset_bottom = -from_bottom + thick
 	fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(fill)
 	return fill
@@ -491,7 +525,7 @@ func _build_title() -> void:
 	title.add_theme_color_override("font_color", Color("f2efe8"))
 	box.add_child(title)
 	var blurb := Label.new()
-	blurb.text = "Yellow rooms. The lights fail. Eyes use the dark."
+	blurb.text = "Find the key. Reach the exit. Don't let the dark walk."
 	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	blurb.add_theme_color_override("font_color", Color("e7e2d8"))
 	box.add_child(blurb)
@@ -501,7 +535,7 @@ func _build_title() -> void:
 	enter.pressed.connect(_enter)
 	box.add_child(enter)
 	var keys := Label.new()
-	keys.text = "WASD   Shift run   F light   Ctrl crouch\nmouse look   RMB aim   E use   click fire   R reload"
+	keys.text = "WASD   Shift run   F light   RMB aim   E use\nLight freezes them. Find the brass key, then the green EXIT."
 	keys.add_theme_color_override("font_color", Color("9a9488"))
 	keys.add_theme_font_size_override("font_size", 13)
 	box.add_child(keys)
@@ -574,6 +608,64 @@ func _on_ammo(text: String, show: bool) -> void:
 
 func _on_note(open: bool) -> void:
 	_note.visible = open
+	if open and _note_label and _player:
+		_note_label.text = str(_player.reading) + "\n\nE"
+
+
+func _on_jolted() -> void:
+	if _hurt:
+		_hurt.modulate.a = 0.78
+	if _player:
+		_player.stamina = maxf(float(_player.stamina) - 28.0, 0.0)
+		_player.stamina_lock = true
+
+
+func _on_escaped() -> void:
+	_playing = false
+	if _player:
+		_player.active = false
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if _win == null:
+		_build_win()
+	_win.visible = true
+
+
+func _build_win() -> void:
+	_win = CanvasLayer.new()
+	_win.layer = 50
+	add_child(_win)
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.03, 0.02, 0.72)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_win.add_child(dim)
+	var panel := PanelContainer.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -240
+	panel.offset_top = -110
+	panel.offset_right = 240
+	panel.offset_bottom = 110
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.06, 0.045, 0.94)
+	style.border_color = Color(0.45, 0.7, 0.42)
+	style.set_border_width_all(1)
+	style.set_content_margin_all(22)
+	panel.add_theme_stylebox_override("panel", style)
+	_win.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	var title := Label.new()
+	title.text = "You got out"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 36)
+	title.add_theme_color_override("font_color", Color(0.78, 1.0, 0.74))
+	box.add_child(title)
+	var line := Label.new()
+	line.text = "The key turned. The rooms keep their lights. You do not have to."
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.add_theme_color_override("font_color", Color("e7e2d8"))
+	box.add_child(line)
 
 
 func _on_hit() -> void:

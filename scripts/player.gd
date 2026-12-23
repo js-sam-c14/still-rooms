@@ -56,12 +56,16 @@ var gun_bob := 0.0
 var sway_x := 0.0
 var sway_y := 0.0
 var note_open := false
+var reading := ""
+var note_anchor := Vector3.ZERO
 var door_open := false
 var lamp_on := false
 var stamina := 100.0
 var stamina_lock := false
 var battery := 80.0
 var light_on := false
+var has_key := false
+var level: Node = null
 
 var door_body: StaticBody3D
 var crate_body: StaticBody3D
@@ -99,7 +103,7 @@ func _ready() -> void:
 	_cam.fov = 78.0
 	_cam.near = 0.06
 	_cam.far = 70.0
-	_cam.position.y = EYE_STAND
+	_cam.name = "Camera3D"
 	add_child(_cam)
 	_view = _make_pistol(true)
 	_view.position = Vector3(0.16, -0.145, -0.3)
@@ -178,7 +182,7 @@ func _physics_process(delta: float) -> void:
 	velocity.x = lerpf(velocity.x, target.x, blend)
 	velocity.z = lerpf(velocity.z, target.z, blend)
 	if sprinting:
-		stamina = maxf(stamina - 36.0 * delta, 0.0)
+		stamina = maxf(stamina - 16.0 * delta, 0.0)
 	else:
 		stamina = minf(stamina + 14.0 * delta, 100.0)
 	if light_on:
@@ -295,8 +299,8 @@ func _toggle_light() -> void:
 	if not light_on and battery < 6.0:
 		return
 	light_on = not light_on
-	if _audio and _audio.has_method("interact"):
-		_audio.interact()
+	if _audio and _audio.has_method("click"):
+		_audio.click()
 
 
 func _wish_dir() -> Vector3:
@@ -351,17 +355,52 @@ func _interact() -> void:
 			world_gun.visible = false
 		_view.visible = true
 		_emit_ammo()
-		if _audio:
-			_audio.interact()
+		if _audio and _audio.has_method("pickup"):
+			_audio.pickup()
+	elif kind == "key" and not has_key:
+		has_key = true
+		var held = area.get_meta("mesh", null)
+		if held is Node3D:
+			held.visible = false
+		area.collision_layer = 0
+		if level and level.has_method("took_key"):
+			level.call("took_key")
+		if _audio and _audio.has_method("pickup"):
+			_audio.pickup()
+	elif kind == "ammo":
+		reserve += 8
+		_hide_pickup(area)
+		if _audio and _audio.has_method("pickup"):
+			_audio.pickup()
+		_emit_ammo()
+	elif kind == "cell":
+		battery = minf(battery + 30.0, 100.0)
+		_hide_pickup(area)
+		if _audio and _audio.has_method("pickup"):
+			_audio.pickup()
+	elif kind == "exit":
+		if not has_key:
+			if _audio and _audio.has_method("rattle"):
+				_audio.rattle()
+			return
+		area.collision_layer = 0
+		if level and level.has_method("open_exit"):
+			level.call("open_exit")
+		if _audio and _audio.has_method("unlock"):
+			_audio.unlock()
 	elif kind == "door" and not door_open and door_body:
 		door_open = true
 		door_body.collision_layer = 0
 		if _audio:
 			_audio.interact()
 	elif kind == "note":
+		reading = str(area.get_meta("text", NOTE_TEXT))
+		note_anchor = area.global_position
 		note_open = true
 		note_changed.emit(true)
-		if _audio:
+		if _audio and _audio.has_method("rustle"):
+			_audio.rustle()
+		elif _audio:
 			_audio.interact()
 	elif kind == "lamp":
 		lamp_on = not lamp_on
@@ -477,12 +516,19 @@ func _notice() -> void:
 			_audio.call("knock_at", (body as Node3D).global_position + Vector3(0, 1.4, 0))
 
 
+func _hide_pickup(area: Area3D) -> void:
+	var held = area.get_meta("mesh", null)
+	if held is Node3D:
+		held.visible = false
+	area.collision_layer = 0
+
+
 func _update_note() -> void:
 	if not note_open:
 		return
-	var to := Vector3(-4.55, 1.4, 2.15) - _eye_origin()
+	var to := note_anchor - _eye_origin()
 	var dist := to.length()
-	if dist > 2.3 or (dist > 0.05 and _look_dir().dot(to / dist) < 0.42):
+	if dist > 2.4 or (dist > 0.05 and _look_dir().dot(to / dist) < 0.35):
 		note_open = false
 		note_changed.emit(false)
 
@@ -493,7 +539,7 @@ func _refresh_prompt() -> void:
 		var area := _interact_area()
 		if area != null:
 			var kind := str(area.get_meta("kind"))
-			if not (kind == "gun" and gun_owned) and not (kind == "door" and door_open):
+			if not (kind == "gun" and gun_owned) and not (kind == "door" and door_open) and not (kind == "key" and has_key):
 				next = str(area.get_meta("label"))
 	if next != _prompt:
 		_prompt = next

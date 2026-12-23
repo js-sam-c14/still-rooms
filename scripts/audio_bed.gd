@@ -8,18 +8,19 @@ var _drone: AudioStreamPlayer
 var _room: AudioStreamPlayer
 var _drip: AudioStreamPlayer3D
 var _knock: AudioStreamPlayer3D
-var _sfx: AudioStreamPlayer
+var _hum: AudioStreamPlayer
 var _started := false
+var _powered := true
 var _drip_in := 1.6
+var _thump_in := 3.4
+var _heart := 0.9
+var _threat := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
 func _ready() -> void:
 	add_to_group("audio")
 	_rng.randomize()
-	_sfx = AudioStreamPlayer.new()
-	_sfx.bus = "Master"
-	add_child(_sfx)
 	_breath = AudioStreamPlayer.new()
 	_breath.stream = _loop(_soft_noise(1.6, 900.0), RATE)
 	_breath.volume_db = -80.0
@@ -32,6 +33,10 @@ func _ready() -> void:
 	_room.stream = _loop(_soft_noise(2.0, 500.0), RATE)
 	_room.volume_db = -28.0
 	add_child(_room)
+	_hum = AudioStreamPlayer.new()
+	_hum.stream = _loop(_hum_bed(2.0), RATE)
+	_hum.volume_db = -24.0
+	add_child(_hum)
 	_drip = AudioStreamPlayer3D.new()
 	_drip.position = Vector3(0.35, 2.35, -11.5)
 	_drip.unit_size = 2.0
@@ -50,6 +55,7 @@ func start() -> void:
 	_breath.play()
 	_drone.play()
 	_room.play()
+	_hum.play()
 
 
 func _process(delta: float) -> void:
@@ -57,9 +63,24 @@ func _process(delta: float) -> void:
 		return
 	_drip_in -= delta
 	if _drip_in <= 0.0:
-		_drip.stream = _burst(0.045, 0.22, 2400.0, true)
+		_drip.stream = _burst(0.045, 0.16, 2400.0, true)
+		_drip.pitch_scale = _rng.randf_range(0.85, 1.15)
 		_drip.play()
-		_drip_in = 2.6 + _rng.randf() * 5.4
+		_drip_in = 2.8 + _rng.randf() * 6.0
+	_threat = move_toward(_threat, 0.0, delta * 1.4)
+	if _threat > 0.08:
+		var rate := lerpf(1.15, 3.4, _threat)
+		_heart -= delta * rate
+		if _heart <= 0.0:
+			_play(_tone(58.0, 42.0, 0.09, lerpf(0.08, 0.2, _threat)))
+			_heart = lerpf(0.92, 0.32, _threat)
+	if _hum and _powered:
+		_hum.volume_db = -17.5 + sin(Time.get_ticks_msec() * 0.003) * 1.4
+	if not _powered:
+		_thump_in -= delta
+		if _thump_in <= 0.0:
+			_play(_burst(0.1, 0.16, 220.0, false))
+			_thump_in = _rng.randf_range(2.4, 5.8)
 
 
 func set_breath(exert: float) -> void:
@@ -90,8 +111,65 @@ func interact() -> void:
 
 
 func cut() -> void:
-	_play(_tone(140.0, 48.0, 0.18, 0.28))
-	_play(_burst(0.05, 0.22, 1800.0, true))
+	_play(_tone(96.0, 32.0, 0.32, 0.34))
+	_play(_burst(0.07, 0.4, 2600.0, true))
+	_play(_tone(48.0, 36.0, 0.45, 0.16))
+	set_power(false)
+
+
+func set_power(on: bool) -> void:
+	_powered = on
+	if _hum:
+		_hum.volume_db = -17.5 if on else -38.0
+
+
+func click() -> void:
+	_play(_tone(1800.0, 640.0, 0.02, 0.12))
+	_play(_burst(0.018, 0.08, 3200.0, true))
+
+
+func pickup() -> void:
+	_play(_tone(520.0, 880.0, 0.09, 0.14))
+	_play(_tone(780.0, 1240.0, 0.12, 0.1))
+
+
+func unlock() -> void:
+	_play(_tone(360.0, 140.0, 0.07, 0.2))
+	_play(_tone(120.0, 64.0, 0.32, 0.16))
+	_play(_burst(0.14, 0.18, 700.0, false))
+
+
+func rattle() -> void:
+	_play(_burst(0.04, 0.16, 1400.0, false))
+	_play(_tone(220.0, 90.0, 0.08, 0.12))
+	_play(_burst(0.03, 0.1, 900.0, true))
+
+
+func rustle() -> void:
+	_play(_burst(0.07, 0.1, 2400.0, true))
+	_play(_burst(0.05, 0.06, 1600.0, true))
+
+
+func sting() -> void:
+	_play(_tone(70.0, 34.0, 0.45, 0.28))
+	_play(_burst(0.22, 0.32, 1600.0, true))
+
+
+func threat(dist: float) -> void:
+	if dist > 10.0:
+		return
+	_threat = maxf(_threat, clampf(1.0 - dist / 9.0, 0.0, 1.0))
+
+
+func scuff_at(at: Vector3) -> void:
+	_knock.global_position = at
+	_knock.stream = _concrete_step(true)
+	_knock.play()
+
+
+func freeze_hiss() -> void:
+	_play(_tone(880.0, 160.0, 0.2, 0.07))
+	_play(_burst(0.11, 0.1, 2800.0, true))
 
 
 func reload_click() -> void:
@@ -109,6 +187,7 @@ func _play(stream: AudioStreamWAV) -> void:
 		return
 	var p := AudioStreamPlayer.new()
 	p.stream = stream
+	p.pitch_scale = _rng.randf_range(0.94, 1.06)
 	add_child(p)
 	p.play()
 	p.finished.connect(p.queue_free)
@@ -153,6 +232,25 @@ func _soft_noise(seconds: float, cutoff: float) -> PackedFloat32Array:
 		elif i > n - 200:
 			edge = float(n - i) / 200.0
 		out[i] = y * 0.35 * edge
+	return out
+
+
+func _hum_bed(seconds: float) -> PackedFloat32Array:
+	var n := int(RATE * seconds)
+	var out := PackedFloat32Array()
+	out.resize(n)
+	var noise := 0.0
+	var dt := 1.0 / float(RATE)
+	var alpha := dt / (1.0 / (TAU * 400.0) + dt)
+	for i in n:
+		var t := float(i) / float(RATE)
+		var white := _rng.randf_range(-1.0, 1.0)
+		noise += alpha * (white - noise)
+		var s := sin(TAU * 60.0 * t) * 0.12
+		s += sin(TAU * 120.0 * t) * 0.2
+		s += sin(TAU * 240.0 * t) * 0.04
+		s += noise * 0.08
+		out[i] = s
 	return out
 
 
@@ -230,15 +328,15 @@ func _concrete_step(crouch: bool) -> AudioStreamWAV:
 
 
 func _shot_wav() -> AudioStreamWAV:
-	var n := int(RATE * 0.11)
+	var n := int(RATE * 0.22)
 	var out := PackedFloat32Array()
 	out.resize(n)
 	var low := 0.0
 	var high := 0.0
 	var phase := 0.0
 	var dt := 1.0 / float(RATE)
-	var low_a := dt / (1.0 / (TAU * 180.0) + dt)
-	var high_a := dt / (1.0 / (TAU * 3200.0) + dt)
+	var low_a := dt / (1.0 / (TAU * 160.0) + dt)
+	var high_a := dt / (1.0 / (TAU * 3400.0) + dt)
 	for i in n:
 		var k := float(i) / float(n)
 		var white := _rng.randf_range(-1.0, 1.0)
@@ -246,9 +344,10 @@ func _shot_wav() -> AudioStreamWAV:
 		low += low_a * (white - low)
 		high += high_a * (white - high)
 		var crack := white - prev
-		phase += TAU * lerpf(210.0, 70.0, k) / float(RATE)
-		var crack_env := exp(-k * 28.0)
-		var body_env := exp(-k * 10.0)
-		var sample := crack * crack_env * 1.15 + sin(phase) * body_env * 0.55 + low * body_env * 0.2
-		out[i] = clampf(sample * 1.35, -1.0, 1.0)
+		phase += TAU * lerpf(240.0, 55.0, k) / float(RATE)
+		var crack_env := exp(-k * 22.0)
+		var body_env := exp(-k * 7.5)
+		var tail := exp(-k * 4.2)
+		var sample := crack * crack_env * 1.05 + sin(phase) * body_env * 0.48 + low * tail * 0.28
+		out[i] = clampf(sample * 1.25, -1.0, 1.0)
 	return _wav(out, false)
