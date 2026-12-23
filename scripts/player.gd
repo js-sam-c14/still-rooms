@@ -11,9 +11,9 @@ const HEIGHT_STAND := 1.74
 const HEIGHT_CROUCH := 1.16
 const EYE_STAND := 1.58
 const EYE_CROUCH := 1.02
-const WALK := 1.4
-const SPRINT := 2.5
-const CROUCH_SPEED := 0.78
+const WALK := 1.62
+const SPRINT := 2.85
+const CROUCH_SPEED := 0.9
 const GRAVITY := 16.0
 const JUMP_V := 4.35
 const MAG_SIZE := 8
@@ -84,6 +84,7 @@ var _torch: SpotLight3D
 var _flash_t := 0.0
 var _audio: Node
 var _prompt := ""
+var _safe := Vector3.ZERO
 
 
 func _ready() -> void:
@@ -124,6 +125,7 @@ func _ready() -> void:
 	_cam.add_child(_torch)
 	_audio = get_tree().get_first_node_in_group("audio")
 	_bind_inputs()
+	_safe = global_position
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -203,6 +205,11 @@ func _physics_process(delta: float) -> void:
 	velocity.y -= GRAVITY * delta
 	rotation.y = yaw
 	move_and_slide()
+	if global_position.y < -0.55:
+		global_position = _safe
+		velocity = Vector3.ZERO
+	elif is_on_floor() and global_position.y > -0.15:
+		_safe = global_position
 	if is_on_floor():
 		if not was_floor and vy < -2.4:
 			land = 0.055
@@ -373,11 +380,6 @@ func _interact() -> void:
 		if _audio and _audio.has_method("pickup"):
 			_audio.pickup()
 		_emit_ammo()
-	elif kind == "cell":
-		battery = minf(battery + 30.0, 100.0)
-		_hide_pickup(area)
-		if _audio and _audio.has_method("pickup"):
-			_audio.pickup()
 	elif kind == "exit":
 		if not has_key:
 			if _audio and _audio.has_method("rattle"):
@@ -444,7 +446,7 @@ func _interact_area() -> Area3D:
 			var allowed := false
 			if kind == "door" and blocker == door_body:
 				allowed = true
-			if kind == "gun" and blocker == crate_body:
+			if (kind == "gun" or kind == "ammo") and blocker == crate_body:
 				allowed = true
 			if not allowed:
 				return null

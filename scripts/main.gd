@@ -535,7 +535,7 @@ func _build_title() -> void:
 	enter.pressed.connect(_enter)
 	box.add_child(enter)
 	var keys := Label.new()
-	keys.text = "WASD   Shift run   F light   RMB aim   E use\nLight freezes them. Find the brass key, then the green EXIT."
+	keys.text = "WASD   Shift run   F light   RMB aim   E use\nPistol and rounds are on the desk. Find the key, then the green EXIT."
 	keys.add_theme_color_override("font_color", Color("9a9488"))
 	keys.add_theme_font_size_override("font_size", 13)
 	box.add_child(keys)

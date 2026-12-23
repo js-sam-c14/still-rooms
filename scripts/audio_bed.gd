@@ -155,6 +155,21 @@ func sting() -> void:
 	_play(_burst(0.22, 0.32, 1600.0, true))
 
 
+func tick() -> void:
+	_play(_tone(1600.0, 1100.0, 0.01, 0.03))
+
+
+func attach_radio(at: Vector3) -> void:
+	var radio := AudioStreamPlayer3D.new()
+	radio.stream = _loop(_soft_noise(1.5, 700.0), RATE)
+	radio.volume_db = -24.0
+	radio.unit_size = 1.6
+	radio.max_distance = 8.0
+	add_child(radio)
+	radio.global_position = at
+	radio.play()
+
+
 func threat(dist: float) -> void:
 	if dist > 10.0:
 		return
