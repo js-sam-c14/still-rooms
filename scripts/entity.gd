@@ -49,8 +49,8 @@ func setup(who: Node3D, world: Node, is_fast: bool = false) -> void:
 	add_child(col)
 	_rig = Node3D.new()
 	add_child(_rig)
-	var skin := _flesh(Color(0.02, 0.018, 0.019), 0.42)
-	var deep := _flesh(Color(0.008, 0.007, 0.008), 0.22)
+	var skin := _flesh(Color(0.045, 0.04, 0.042), 0.42)
+	var deep := _flesh(Color(0.02, 0.018, 0.02), 0.22)
 	var wet := _flesh(Color(0.03, 0.027, 0.028), 0.75)
 	var pit := _mat(Color(0.01, 0.004, 0.004), 0.9, 0.0)
 	_lleg = _bone(_rig, 0.055, 0.036, 0.74, Vector3(-0.07, 1.5, 0.0), skin, 0.4)
@@ -352,7 +352,7 @@ func _caught_in_beam() -> bool:
 	if dist > 15.0 or dist < 0.2:
 		return false
 	var aim := (-cam.global_basis.z).normalized()
-	if aim.dot(to / dist) < cos(deg_to_rad(23.0)):
+	if aim.dot(to / dist) < cos(deg_to_rad(28.0)):
 		return false
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(origin, target)

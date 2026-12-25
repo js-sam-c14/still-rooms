@@ -732,6 +732,24 @@ func _furthest_room() -> int:
 	return best_i
 
 
+func _arm_flashlight() -> void:
+	if _player == null:
+		return
+	_player.set("light_on", true)
+	var left = _player.get("battery")
+	if left == null or float(left) < 100.0:
+		_player.set("battery", 100.0)
+	var cam := _player.get_node_or_null("Camera3D") as Node3D
+	if cam == null:
+		return
+	var torch := cam.get_node_or_null("Torch") as SpotLight3D
+	if torch:
+		torch.shadow_enabled = false
+		torch.spot_angle = 24.0
+		torch.spot_range = 18.0
+		torch.light_energy = 18.0
+
+
 func _begin_dark() -> void:
 	_dark.clear()
 	for i in _rects.size():
@@ -745,6 +763,8 @@ func _begin_dark() -> void:
 	at.z += _rng.randf_range(-0.4, 0.4)
 	_spawn_eyes(at)
 	_power(false)
+	_arm_flashlight()
+	objective = "Lights out. Keep the beam on it."
 	var audio := get_tree().get_first_node_in_group("audio")
 	if audio and audio.has_method("cut"):
 		audio.call("cut")
@@ -784,6 +804,9 @@ func _end_dark(restore: bool) -> void:
 		for i in _rects.size():
 			_set_room(i, true)
 		_power(true)
+		if _player and not won:
+			var held = _player.get("keys")
+			note_keys(int(held) if held != null else 0)
 	_dark.clear()
 	if _entity and is_instance_valid(_entity) and _entity.has_method("flee") and not bool(_entity.get("fleeing")) and not bool(_entity.get("_scaring")):
 		_entity.call("flee")

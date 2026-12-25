@@ -120,11 +120,11 @@ func _ready() -> void:
 	_torch.name = "Torch"
 	_torch.light_color = Color(1.0, 0.93, 0.78)
 	_torch.light_energy = 0.0
-	_torch.spot_range = 16.0
-	_torch.spot_angle = 18.0
-	_torch.spot_attenuation = 0.55
-	_torch.shadow_enabled = true
-	_torch.position = Vector3(0.06, -0.05, -0.08)
+	_torch.spot_range = 18.0
+	_torch.spot_angle = 24.0
+	_torch.spot_attenuation = 0.85
+	_torch.shadow_enabled = false
+	_torch.position = Vector3(0.04, -0.04, -0.22)
 	_cam.add_child(_torch)
 	_audio = get_tree().get_first_node_in_group("audio")
 	_bind_inputs()
@@ -200,7 +200,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		battery = minf(battery + 2.1 * delta, 100.0)
 	if _torch:
-		_torch.light_energy = 14.0 if light_on and battery > 0.0 else 0.0
+		_torch.light_energy = 18.0 if light_on and battery > 0.0 else 0.0
 
 	if Input.is_action_just_pressed("jump") and (is_on_floor() or coyote > 0.0) and velocity.y <= 0.15:
 		velocity.y = JUMP_V
@@ -637,6 +637,7 @@ func _make_pistol(view: bool) -> Node3D:
 	if view:
 		mdl.position = Vector3(0.0, -0.42 * s, 0.01)
 		_brighten_gun(mdl)
+		_no_shadow(mdl)
 	else:
 		mdl.rotation = Vector3(0.0, 0.35, PI * 0.5)
 		mdl.position = Vector3(0.0, 0.414 * s, 0.0)
@@ -676,6 +677,13 @@ func _make_pistol(view: bool) -> Node3D:
 	flash.add_child(light)
 	root.add_child(flash)
 	return root
+
+
+func _no_shadow(node: Node) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	for child in node.get_children():
+		_no_shadow(child)
 
 
 func _brighten_gun(node: Node) -> void:
