@@ -1847,34 +1847,36 @@ func _try_dart() -> bool:
 func _make_wisp() -> Node3D:
 	var root := Node3D.new()
 	root.name = "Dart"
-	var skin := _mat(Color(0.008, 0.008, 0.01), 0.5, 0.0)
-	var bone := _mat(Color(0.002, 0.002, 0.002), 0.75, 0.0)
+	var skin := _mat(Color(0.012, 0.011, 0.012), 0.55, 0.0)
+	var bone := _mat(Color(0.004, 0.004, 0.005), 0.4, 0.0)
 	var lleg := Node3D.new()
 	lleg.name = "LegL"
-	lleg.position = Vector3(-0.05, 1.22, 0.0)
+	lleg.position = Vector3(-0.06, 1.45, 0.0)
 	root.add_child(lleg)
-	_wisp_cap(lleg, 0.028, 0.58, Vector3(0.0, -0.29, 0.0), skin)
-	_wisp_cap(lleg, 0.018, 0.58, Vector3(0.0, -0.84, 0.02), bone)
+	_wisp_cap(lleg, 0.035, 0.7, Vector3(0.0, -0.35, 0.0), skin)
+	_wisp_cap(lleg, 0.02, 0.68, Vector3(0.0, -1.02, 0.02), bone)
 	var rleg := Node3D.new()
 	rleg.name = "LegR"
-	rleg.position = Vector3(0.05, 1.2, 0.0)
+	rleg.position = Vector3(0.07, 1.42, 0.0)
 	root.add_child(rleg)
-	_wisp_cap(rleg, 0.026, 0.6, Vector3(0.0, -0.3, 0.0), bone)
-	_wisp_cap(rleg, 0.016, 0.56, Vector3(0.0, -0.86, 0.02), skin)
-	_wisp_cap(root, 0.055, 0.42, Vector3(0.0, 1.35, 0.02), skin)
-	_wisp_cap(root, 0.04, 0.36, Vector3(0.0, 1.62, 0.0), bone)
-	_wisp_cap(root, 0.02, 0.7, Vector3(-0.08, 1.15, 0.02), skin)
-	_wisp_cap(root, 0.018, 0.78, Vector3(0.08, 1.12, 0.03), bone)
+	_wisp_cap(rleg, 0.032, 0.72, Vector3(0.0, -0.36, 0.0), bone)
+	_wisp_cap(rleg, 0.018, 0.66, Vector3(0.0, -1.04, 0.0), skin)
+	_wisp_cap(root, 0.07, 0.5, Vector3(0.0, 1.55, 0.02), skin)
+	_wisp_cap(root, 0.04, 0.28, Vector3(0.0, 1.9, 0.04), bone)
+	_wisp_cap(root, 0.02, 0.85, Vector3(-0.12, 1.35, 0.02), skin)
+	_wisp_cap(root, 0.016, 0.95, Vector3(-0.14, 0.55, 0.04), bone)
+	_wisp_cap(root, 0.018, 0.9, Vector3(0.12, 1.32, 0.0), skin)
+	_wisp_cap(root, 0.014, 1.0, Vector3(0.14, 0.48, 0.02), bone)
 	var head := MeshInstance3D.new()
 	var skull := SphereMesh.new()
-	skull.radius = 0.05
-	skull.height = 0.1
+	skull.radius = 0.13
+	skull.height = 0.3
 	head.mesh = skull
-	head.position = Vector3(0.0, 1.92, 0.04)
+	head.position = Vector3(0.02, 2.2, 0.05)
 	head.material_override = skin
 	root.add_child(head)
-	_wisp_eye(root, Vector3(-0.018, 1.94, -0.02))
-	_wisp_eye(root, Vector3(0.018, 1.935, -0.02))
+	_wisp_eye(root, Vector3(-0.04, 2.22, -0.06))
+	_wisp_eye(root, Vector3(0.05, 2.21, -0.055))
 	return root
 
 
