@@ -22,7 +22,6 @@ var _note_label: Label
 var _hurt: ColorRect
 var _win: CanvasLayer
 var _death: CanvasLayer
-var _map: Control
 var _rooms: Node
 var _dead := false
 
@@ -64,7 +63,6 @@ func _ready() -> void:
 	_player.note_changed.connect(_on_note)
 	_player.hit_marked.connect(_on_hit)
 	_build_hud()
-	_build_map()
 	_build_title()
 	_build_pause()
 
@@ -85,8 +83,6 @@ func _process(delta: float) -> void:
 		_batt_fill.color = Color(0.96, 0.9, 0.68) if _player.light_on else Color(0.42, 0.38, 0.28)
 	if _rooms and _objective:
 		_objective.text = str(_rooms.objective)
-	if _map:
-		_map.queue_redraw()
 
 
 func _build_environment() -> void:
@@ -253,8 +249,6 @@ func _lamp() -> Node3D:
 func _world_pistol() -> Node3D:
 	var gun: Node3D = _player._make_pistol(false)
 	gun.name = "WorldPistol"
-	gun.position = Vector3(2.3, 1.02, 3.7)
-	gun.rotation = Vector3(0.0, 0.85, PI * 0.5)
 	return gun
 
 
@@ -709,25 +703,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	if _playing and not _dead and event.is_action_pressed("pause"):
 		_set_paused(not _paused)
 		get_viewport().set_input_as_handled()
-
-
-func _build_map() -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 22
-	add_child(layer)
-	var view := MapView.new()
-	view.rooms = _rooms
-	view.player = _player
-	view.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	view.offset_left = -188
-	view.offset_top = 16
-	view.offset_right = -16
-	view.offset_bottom = 188
-	view.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	layer.add_child(view)
-	_map = view
-
-
 func _on_died() -> void:
 	if _dead:
 		return
@@ -815,68 +790,3 @@ func _restart() -> void:
 
 func _quit() -> void:
 	get_tree().quit()
-
-
-class MapView extends Control:
-	var rooms: Node
-	var player: Node3D
-
-	func _draw() -> void:
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.04, 0.035, 0.03, 0.72))
-		draw_rect(Rect2(Vector2.ZERO, size), Color(0.45, 0.4, 0.32, 0.9), false, 1.0)
-		if rooms == null or not rooms.has_method("map_rects"):
-			return
-		var rects: Array = rooms.call("map_rects")
-		if rects.is_empty():
-			return
-		var min_x := 1.0e9
-		var max_x := -1.0e9
-		var min_z := 1.0e9
-		var max_z := -1.0e9
-		for room in rects:
-			min_x = minf(min_x, float(room.min_x))
-			max_x = maxf(max_x, float(room.max_x))
-			min_z = minf(min_z, float(room.min_z))
-			max_z = maxf(max_z, float(room.max_z))
-		var span := maxf(max_x - min_x, max_z - min_z)
-		span = maxf(span, 1.0)
-		var pad := 10.0
-		var box := minf(size.x, size.y) - pad * 2.0
-		var origin := Vector2((size.x - box) * 0.5, (size.y - box) * 0.5)
-		for room in rects:
-			var p := _pt(float(room.min_x), float(room.min_z), min_x, min_z, span, pad, box, origin)
-			var q := _pt(float(room.max_x), float(room.max_z), min_x, min_z, span, pad, box, origin)
-			var rect := Rect2(p, q - p)
-			var fill := Color(0.28, 0.25, 0.2, 0.9)
-			if str(room.kind) == "exit":
-				fill = Color(0.22, 0.42, 0.26, 0.95)
-			elif str(room.kind) == "hall":
-				fill = Color(0.2, 0.18, 0.15, 0.9)
-			draw_rect(rect, fill)
-			draw_rect(rect, Color(0.08, 0.07, 0.06, 0.8), false, 1.0)
-		if rooms.has_method("map_keys"):
-			for spot in rooms.call("map_keys"):
-				if spot is Vector3:
-					var k: Vector2 = _pt(spot.x, spot.z, min_x, min_z, span, pad, box, origin)
-					draw_circle(k, 3.0, Color(0.93, 0.75, 0.28))
-		if rooms.has_method("map_threat"):
-			var threat: Vector3 = rooms.call("map_threat")
-			if threat.x < 9000.0:
-				var e := _pt(threat.x, threat.z, min_x, min_z, span, pad, box, origin)
-				draw_circle(e, 3.5, Color(0.9, 0.2, 0.16))
-		if player:
-			var yaw := float(player.rotation.y)
-			var at := _pt(player.global_position.x, player.global_position.z, min_x, min_z, span, pad, box, origin)
-			var dir := Vector2(-sin(yaw), -cos(yaw))
-			if dir.length_squared() < 0.001:
-				dir = Vector2(0, -1)
-			dir = dir.normalized()
-			var side := Vector2(-dir.y, dir.x)
-			draw_colored_polygon(PackedVector2Array([
-				at + dir * 7.0,
-				at - dir * 4.5 + side * 4.0,
-				at - dir * 4.5 - side * 4.0,
-			]), Color(0.95, 0.92, 0.84))
-
-	func _pt(x: float, z: float, min_x: float, min_z: float, span: float, pad: float, box: float, origin: Vector2) -> Vector2:
-		return origin + Vector2(pad + (x - min_x) / span * box, pad + (z - min_z) / span * box)

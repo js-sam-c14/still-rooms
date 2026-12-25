@@ -16,8 +16,8 @@ const SPRINT := 2.85
 const CROUCH_SPEED := 0.9
 const GRAVITY := 16.0
 const JUMP_V := 4.35
-const MAG_SIZE := 8
-const RESERVE_START := 24
+const MAG_SIZE := 4
+const RESERVE_START := 2
 const FIRE_COOLDOWN := 0.28
 const RELOAD_TIME := 1.45
 const LOOK_SENS := 0.0022
@@ -120,8 +120,8 @@ func _ready() -> void:
 	_torch.name = "Torch"
 	_torch.light_color = Color(1.0, 0.93, 0.78)
 	_torch.light_energy = 0.0
-	_torch.spot_range = 14.0
-	_torch.spot_angle = 20.0
+	_torch.spot_range = 16.0
+	_torch.spot_angle = 18.0
 	_torch.spot_attenuation = 0.55
 	_torch.shadow_enabled = true
 	_torch.position = Vector3(0.06, -0.05, -0.08)
@@ -200,7 +200,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		battery = minf(battery + 2.1 * delta, 100.0)
 	if _torch:
-		_torch.light_energy = 8.0 if light_on and battery > 0.0 else 0.0
+		_torch.light_energy = 14.0 if light_on and battery > 0.0 else 0.0
 
 	if Input.is_action_just_pressed("jump") and (is_on_floor() or coyote > 0.0) and velocity.y <= 0.15:
 		velocity.y = JUMP_V
@@ -430,7 +430,7 @@ func _interact() -> void:
 			if _audio and _audio.has_method("unlock"):
 				_audio.unlock()
 	elif kind == "ammo":
-		reserve += 8
+		reserve += 4
 		_hide_pickup(area)
 		if _audio and _audio.has_method("pickup"):
 			_audio.pickup()
@@ -630,49 +630,28 @@ func _spread(dir: Vector3, amount: float) -> Vector3:
 
 func _make_pistol(view: bool) -> Node3D:
 	var root := Node3D.new()
-	var steel := _mat(Color(0.62, 0.64, 0.66) if view else Color(0.34, 0.35, 0.37), 0.38, 0.82)
-	var dark := _mat(Color(0.08, 0.085, 0.09), 0.5, 0.55)
-	var grip_c := _mat(Color(0.16, 0.15, 0.14), 0.72, 0.06)
+	var mdl := (load("res://assets/pistol.glb") as PackedScene).instantiate() as Node3D
+	# Source mesh is about 4m along Z. Barrel points -Z, grip points -Y.
+	var s := 0.082 if view else 0.055
+	mdl.scale = Vector3.ONE * s
 	if view:
-		for held in [steel, dark, grip_c]:
-			held.emission_enabled = true
-			held.emission = held.albedo_color * Color(0.45, 0.45, 0.42)
-			held.emission_energy_multiplier = 0.42
-	# Slide sits above the frame. Nothing shares a face.
-	_box(root, Vector3(0.028, 0.03, 0.168), Vector3(0, 0.03, -0.02), steel)
-	_box(root, Vector3(0.024, 0.02, 0.09), Vector3(0, 0.004, 0.02), steel)
-	_box(root, Vector3(0.022, 0.014, 0.06), Vector3(0, 0.006, -0.055), steel)
-	_cyl(root, 0.0062, 0.1, Vector3(0, 0.016, -0.09), dark)
-	_cyl(root, 0.008, 0.012, Vector3(0, 0.016, -0.132), steel)
-	var grip_mesh := _box(root, Vector3(0.03, 0.086, 0.04), Vector3(0, -0.046, 0.05), grip_c)
-	grip_mesh.rotation.x = 0.2
-	_box(root, Vector3(0.006, 0.05, 0.026), Vector3(-0.014, -0.042, 0.048), dark).rotation.x = 0.2
-	_box(root, Vector3(0.006, 0.05, 0.026), Vector3(0.014, -0.042, 0.048), dark).rotation.x = 0.2
-	var mag := _box(root, Vector3(0.02, 0.04, 0.026), Vector3(0, -0.052, 0.042), dark)
-	mag.rotation.x = 0.2
-	_box(root, Vector3(0.026, 0.008, 0.032), Vector3(0, -0.078, 0.058), steel).rotation.x = 0.2
-	_box(root, Vector3(0.008, 0.018, 0.006), Vector3(0, -0.01, 0.01), dark)
-	_box(root, Vector3(0.026, 0.006, 0.03), Vector3(0, -0.026, 0.012), steel)
-	_box(root, Vector3(0.026, 0.018, 0.006), Vector3(0, -0.014, -0.004), steel)
-	_box(root, Vector3(0.01, 0.016, 0.008), Vector3(0, 0.028, 0.068), dark)
-	_box(root, Vector3(0.014, 0.022, 0.016), Vector3(0, 0.028, 0.062), dark)
-	_box(root, Vector3(0.008, 0.01, 0.01), Vector3(0.012, -0.03, 0.048), steel)
-	# Sights. The line through them is local Y = 0.052.
-	_box(root, Vector3(0.006, 0.012, 0.01), Vector3(-0.008, 0.05, 0.045), dark)
-	_box(root, Vector3(0.006, 0.012, 0.01), Vector3(0.008, 0.05, 0.045), dark)
-	_box(root, Vector3(0.004, 0.012, 0.006), Vector3(0, 0.05, -0.09), dark)
-	# Ejection port and serrations sit proud of the slide so faces do not flicker.
-	_box(root, Vector3(0.006, 0.012, 0.03), Vector3(0.014, 0.032, -0.01), dark)
-	for i in 4:
-		_box(root, Vector3(0.004, 0.016, 0.003), Vector3(0.014, 0.032, 0.04 - float(i) * 0.006), dark)
-	_box(root, Vector3(0.016, 0.006, 0.01), Vector3(-0.008, 0.012, 0.0), steel)
+		mdl.position = Vector3(0.0, -0.42 * s, 0.01)
+		_brighten_gun(mdl)
+	else:
+		mdl.rotation = Vector3(0.0, 0.35, PI * 0.5)
+		mdl.position = Vector3(0.0, 0.414 * s, 0.0)
+	mdl.name = "Model"
+	root.add_child(mdl)
 	var muzzle := Marker3D.new()
 	muzzle.name = "Muzzle"
-	muzzle.position = Vector3(0, 0.016, -0.15)
+	muzzle.position = Vector3(0.0, 0.0, -2.02 * s) if view else Vector3(0.06, 0.04, 0.0)
 	root.add_child(muzzle)
+	if not view:
+		root.rotation.y = 1.05
+		return root
 	var flash := Node3D.new()
 	flash.name = "Flash"
-	flash.position = Vector3(0, 0.016, -0.162)
+	flash.position = muzzle.position
 	flash.visible = false
 	var core := MeshInstance3D.new()
 	var core_mesh := BoxMesh.new()
@@ -688,21 +667,31 @@ func _make_pistol(view: bool) -> Node3D:
 	bloom.mesh = bloom_mesh
 	bloom.material_override = _flash_mat(Color(1, 0.62, 0.22, 0.85), 0.85)
 	flash.add_child(bloom)
-	var spike := MeshInstance3D.new()
-	var spike_mesh := BoxMesh.new()
-	spike_mesh.size = Vector3(0.004, 0.05, 0.004)
-	spike.mesh = spike_mesh
-	spike.material_override = _flash_mat(Color(1, 0.85, 0.45, 0.7), 0.7)
-	flash.add_child(spike)
 	var light := OmniLight3D.new()
 	light.name = "Light"
 	light.light_color = Color(1, 0.72, 0.35)
 	light.light_energy = 0.0
-	light.omni_range = 4.5
+	light.omni_range = 3.2
 	light.shadow_enabled = false
 	flash.add_child(light)
 	root.add_child(flash)
 	return root
+
+
+func _brighten_gun(node: Node) -> void:
+	if node is MeshInstance3D:
+		var mi := node as MeshInstance3D
+		var src := mi.get_active_material(0)
+		if src:
+			var mat := src.duplicate() as Material
+			if mat is StandardMaterial3D:
+				var std := mat as StandardMaterial3D
+				std.emission_enabled = true
+				std.emission = std.albedo_color.lerp(Color(0.65, 0.64, 0.6), 0.35)
+				std.emission_energy_multiplier = 0.28
+			mi.material_override = mat
+	for child in node.get_children():
+		_brighten_gun(child)
 
 
 func _flash_mat(color: Color, alpha: float) -> StandardMaterial3D:

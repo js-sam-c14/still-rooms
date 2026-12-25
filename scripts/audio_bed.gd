@@ -1,5 +1,5 @@
 extends Node
-## Procedural footsteps, breath, room tone, and gun sounds. No imported files.
+## Footsteps from the hallway recording, plus breath, room tone, and gun sounds.
 
 const RATE := 22050
 
@@ -10,6 +10,7 @@ var _drip: AudioStreamPlayer3D
 var _knock: AudioStreamPlayer3D
 var _hum: AudioStreamPlayer
 var _music: AudioStreamPlayer
+var _steps: AudioStream
 var _started := false
 var _powered := true
 var _drip_in := 1.6
@@ -42,6 +43,7 @@ func _ready() -> void:
 	_music.stream = _loop(_music_bed(12.0), RATE)
 	_music.volume_db = -20.0
 	add_child(_music)
+	_steps = load("res://assets/footsteps.wav")
 	_drip = AudioStreamPlayer3D.new()
 	_drip.position = Vector3(0.35, 2.35, -11.5)
 	_drip.unit_size = 2.0
@@ -97,11 +99,11 @@ func set_breath(exert: float) -> void:
 
 
 func foot(crouch: bool) -> void:
-	_play(_concrete_step(crouch))
+	_play_step(-8.0 if crouch else -2.0, _rng.randf_range(0.94, 1.06))
 
 
 func land() -> void:
-	_play(_concrete_step(false))
+	_play_step(-5.0, _rng.randf_range(0.82, 0.92))
 
 
 func shot() -> void:
@@ -194,9 +196,25 @@ func threat(dist: float) -> void:
 
 
 func scuff_at(at: Vector3) -> void:
+	if _steps == null:
+		return
 	_knock.global_position = at
-	_knock.stream = _concrete_step(true)
+	_knock.stream = _steps
+	_knock.volume_db = -10.0
+	_knock.pitch_scale = _rng.randf_range(0.72, 0.84)
 	_knock.play()
+
+
+func _play_step(db: float, pitch: float) -> void:
+	if not _started or _steps == null:
+		return
+	var p := AudioStreamPlayer.new()
+	p.stream = _steps
+	p.volume_db = db
+	p.pitch_scale = pitch
+	add_child(p)
+	p.play()
+	p.finished.connect(p.queue_free)
 
 
 func freeze_hiss() -> void:
