@@ -29,7 +29,7 @@ var _stuck := 0.0
 var _bias := 0.0
 var _flee_t := 0.0
 var _fled := false
-const EYE_Y := 2.2
+const EYE_Y := 1.95
 
 
 func setup(who: Node3D, world: Node, is_fast: bool = false) -> void:
@@ -41,63 +41,60 @@ func setup(who: Node3D, world: Node, is_fast: bool = false) -> void:
 	safe_margin = 0.05
 	floor_snap_length = 0.25
 	var shape := CapsuleShape3D.new()
-	shape.radius = 0.22
-	shape.height = 2.25
+	shape.radius = 0.16
+	shape.height = 2.35
 	var col := CollisionShape3D.new()
 	col.shape = shape
-	col.position.y = 1.12
+	col.position.y = 1.18
 	add_child(col)
 	_rig = Node3D.new()
 	add_child(_rig)
-	var skin := _mat(Color(0.012, 0.011, 0.013), 0.34, 0.06)
-	var deep := _mat(Color(0.003, 0.003, 0.004), 0.62, 0.0)
-	var wet := _mat(Color(0.045, 0.042, 0.046), 0.16, 0.14)
-	_lleg = _limb_cap(_rig, 0.11, 0.56, Vector3(-0.13, 1.18, 0.02), skin)
-	_rleg = _limb_cap(_rig, 0.105, 0.58, Vector3(0.14, 1.16, 0.0), deep)
-	_lknee = _limb_cap(_lleg, 0.078, 0.56, Vector3(0.0, -0.54, 0.03), skin)
-	_rknee = _limb_cap(_rleg, 0.074, 0.56, Vector3(0.0, -0.56, 0.02), deep)
-	_sphere(_lknee, 0.09, Vector3(0.0, 0.02, 0.0), wet)
-	_sphere(_rknee, 0.086, Vector3(0.0, 0.02, 0.0), wet)
-	_cap(_lknee, 0.055, 0.16, Vector3(0.0, -0.56, -0.08), deep)
-	_cap(_rknee, 0.052, 0.16, Vector3(0.02, -0.54, -0.07), deep)
+	var skin := _mat(Color(0.01, 0.009, 0.011), 0.36, 0.04)
+	var deep := _mat(Color(0.002, 0.002, 0.003), 0.7, 0.0)
+	var wet := _mat(Color(0.05, 0.046, 0.05), 0.14, 0.16)
+	_lleg = _limb_cap(_rig, 0.045, 0.7, Vector3(-0.07, 1.4, 0.02), skin)
+	_rleg = _limb_cap(_rig, 0.042, 0.72, Vector3(0.08, 1.38, 0.0), deep)
+	_lknee = _limb_cap(_lleg, 0.03, 0.66, Vector3(0.0, -0.68, 0.02), skin)
+	_rknee = _limb_cap(_rleg, 0.028, 0.64, Vector3(0.0, -0.7, 0.01), deep)
+	_cap(_lknee, 0.028, 0.16, Vector3(0.0, -0.7, -0.07), deep)
+	_cap(_rknee, 0.026, 0.15, Vector3(0.01, -0.68, -0.06), deep)
 	_torso = Node3D.new()
-	_torso.position = Vector3(0.0, 1.16, 0.05)
-	_torso.rotation.x = -0.32
+	_torso.position = Vector3(0.0, 1.28, 0.06)
+	_torso.rotation.x = -0.42
 	_rig.add_child(_torso)
-	_sphere(_torso, 0.24, Vector3(0.0, 0.02, 0.04), deep)
-	_sphere(_torso, 0.2, Vector3(0.0, 0.26, 0.02), skin)
-	_sphere(_torso, 0.16, Vector3(0.0, 0.46, 0.0), skin)
-	_sphere(_torso, 0.12, Vector3(-0.24, 0.48, 0.0), wet)
-	_sphere(_torso, 0.12, Vector3(0.24, 0.46, 0.02), wet)
-	_sphere(_torso, 0.07, Vector3(-0.1, 0.18, 0.16), wet)
-	_sphere(_torso, 0.065, Vector3(0.1, 0.16, 0.15), wet)
-	_sphere(_torso, 0.055, Vector3(-0.08, 0.32, 0.16), deep)
-	_sphere(_torso, 0.05, Vector3(0.08, 0.3, 0.15), deep)
-	_cap(_torso, 0.05, 0.26, Vector3(0.0, 0.62, 0.08), deep)
-	_larm = _limb_cap(_torso, 0.075, 0.7, Vector3(-0.3, 0.44, 0.02), skin)
-	_rarm = _limb_cap(_torso, 0.07, 0.76, Vector3(0.28, 0.42, 0.04), deep)
-	var lfore := _limb_cap(_larm, 0.052, 0.68, Vector3(0.02, -0.68, 0.04), skin)
-	var rfore := _limb_cap(_rarm, 0.048, 0.72, Vector3(-0.02, -0.74, 0.03), deep)
-	_sphere(_larm, 0.07, Vector3(0.0, -0.66, 0.0), wet)
-	_sphere(_rarm, 0.066, Vector3(0.0, -0.72, 0.0), wet)
-	_hand(lfore, -1.0, -0.66, skin, deep)
-	_hand(rfore, 1.0, -0.7, skin, deep)
+	_sphere(_torso, 0.09, Vector3(0.0, 0.0, 0.02), deep)
+	_sphere(_torso, 0.075, Vector3(0.0, 0.16, 0.0), skin)
+	_sphere(_torso, 0.06, Vector3(0.0, 0.32, -0.01), skin)
+	_sphere(_torso, 0.045, Vector3(-0.1, 0.12, 0.06), wet)
+	_sphere(_torso, 0.042, Vector3(0.1, 0.1, 0.055), wet)
+	_sphere(_torso, 0.035, Vector3(-0.07, 0.24, 0.06), deep)
+	_sphere(_torso, 0.032, Vector3(0.07, 0.22, 0.055), deep)
+	_sphere(_torso, 0.05, Vector3(-0.12, 0.4, 0.0), wet)
+	_sphere(_torso, 0.05, Vector3(0.12, 0.38, 0.01), wet)
+	_cap(_torso, 0.028, 0.28, Vector3(0.0, 0.5, 0.04), deep)
+	_larm = _limb_cap(_torso, 0.026, 0.86, Vector3(-0.14, 0.38, 0.02), skin)
+	_rarm = _limb_cap(_torso, 0.024, 0.92, Vector3(0.13, 0.36, 0.03), deep)
+	var lfore := _limb_cap(_larm, 0.018, 0.9, Vector3(0.01, -0.84, 0.04), skin)
+	var rfore := _limb_cap(_rarm, 0.016, 0.94, Vector3(-0.01, -0.9, 0.03), deep)
+	_sphere(_larm, 0.03, Vector3(0.0, -0.84, 0.0), wet)
+	_sphere(_rarm, 0.028, Vector3(0.0, -0.9, 0.0), wet)
+	_hand(lfore, -1.0, -0.88, skin, deep)
+	_hand(rfore, 1.0, -0.92, skin, deep)
 	_head = Node3D.new()
-	_head.position = Vector3(0.0, 0.84, 0.1)
+	_head.position = Vector3(0.0, 0.7, 0.1)
 	_torso.add_child(_head)
-	_sphere(_head, 0.115, Vector3(0.0, 0.08, 0.0), skin)
-	_sphere(_head, 0.09, Vector3(0.0, 0.18, -0.02), deep)
-	_cap(_head, 0.07, 0.22, Vector3(0.0, 0.02, -0.05), deep)
-	_sphere(_head, 0.035, Vector3(-0.06, 0.04, -0.04), deep)
-	_sphere(_head, 0.035, Vector3(0.06, 0.04, -0.04), deep)
-	_eye(_head, Vector3(-0.038, 0.05, -0.1))
-	_eye(_head, Vector3(0.04, 0.048, -0.102))
+	_sphere(_head, 0.062, Vector3(0.0, 0.04, 0.0), skin)
+	_sphere(_head, 0.05, Vector3(0.0, 0.12, -0.02), deep)
+	_cap(_head, 0.04, 0.16, Vector3(0.0, 0.0, -0.04), deep)
+	_sphere(_head, 0.02, Vector3(-0.035, 0.02, -0.02), deep)
+	_sphere(_head, 0.02, Vector3(0.035, 0.02, -0.02), deep)
+	_eye(_head, Vector3(-0.022, 0.03, -0.07))
+	_eye(_head, Vector3(0.024, 0.028, -0.072))
 	_jaw = Node3D.new()
-	_jaw.position = Vector3(0.0, -0.02, -0.04)
+	_jaw.position = Vector3(0.0, -0.02, -0.03)
 	_head.add_child(_jaw)
-	_cap(_jaw, 0.055, 0.12, Vector3(0.0, -0.05, -0.04), skin)
-	_part(_jaw, Vector3(0.07, 0.012, 0.03), Vector3(0.0, -0.02, -0.07), deep)
-	_part(_jaw, Vector3(0.05, 0.02, 0.015), Vector3(0.0, 0.0, -0.08), wet)
+	_cap(_jaw, 0.032, 0.1, Vector3(0.0, -0.04, -0.03), skin)
+	_part(_jaw, Vector3(0.05, 0.008, 0.02), Vector3(0.0, -0.015, -0.055), deep)
 	if fast:
 		speed = 1.9
 
@@ -363,9 +360,9 @@ func _clear_to_player() -> bool:
 
 
 func _hand(fore: Node3D, side: float, wrist: float, skin: Material, bone: Material) -> void:
-	_sphere(fore, 0.038, Vector3(side * 0.01, wrist, -0.01), skin)
-	for i in 4:
-		_cap(fore, 0.012, 0.07, Vector3(side * 0.012, wrist - 0.06, -0.02 + float(i) * 0.014), bone)
+	_sphere(fore, 0.02, Vector3(side * 0.006, wrist, -0.01), skin)
+	for i in 5:
+		_cap(fore, 0.006, 0.13, Vector3(side * 0.008, wrist - 0.09, -0.04 + float(i) * 0.012), bone)
 
 
 func damage() -> bool:
@@ -433,8 +430,8 @@ func _part(parent: Node3D, size: Vector3, at: Vector3, mat: Material) -> void:
 func _eye(parent: Node3D, at: Vector3) -> void:
 	var mi := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
-	sphere.radius = 0.018
-	sphere.height = 0.036
+	sphere.radius = 0.022
+	sphere.height = 0.044
 	mi.mesh = sphere
 	mi.position = at
 	var mat := StandardMaterial3D.new()

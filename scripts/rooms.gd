@@ -44,6 +44,15 @@ var _exit_area: Area3D
 var _key_room := 1
 var _clock_hand: Node3D
 var _tick_in := 0.8
+var _dart: Node3D
+var _dart_lleg: Node3D
+var _dart_rleg: Node3D
+var _dart_a := Vector3.ZERO
+var _dart_b := Vector3.ZERO
+var _dart_t := 0.0
+var _dart_dur := 0.3
+var _dart_back := false
+var _dart_in := 9.0
 
 
 func build() -> Vector3:
@@ -168,6 +177,7 @@ func _process(delta: float) -> void:
 		return
 	_tick_flicker(delta)
 	if _dark.is_empty():
+		_tick_darts(delta)
 		_blackout_in -= delta
 		if _blackout_in <= 0.0:
 			_begin_dark()
@@ -1718,6 +1728,182 @@ func _lair_room(here: int) -> int:
 		if i != here and i != _exit_i and str(_rects[i].kind) != "exit":
 			return i
 	return here
+
+
+func _tick_darts(delta: float) -> void:
+	if _dart and is_instance_valid(_dart):
+		_dart_t += delta
+		var u := clampf(_dart_t / _dart_dur, 0.0, 1.0)
+		var shown := u
+		if _dart_back:
+			shown = 1.0 - absf(u * 2.0 - 1.0)
+		_dart.global_position = _dart_a.lerp(_dart_b, shown)
+		var dir := _dart_b - _dart_a
+		dir.y = 0.0
+		if dir.length() > 0.05:
+			_dart.look_at(_dart.global_position + dir.normalized(), Vector3.UP)
+		var swing := sin(_dart_t * 26.0)
+		if _dart_lleg:
+			_dart_lleg.rotation.x = swing * 1.0
+		if _dart_rleg:
+			_dart_rleg.rotation.x = -swing * 1.0
+		if u >= 1.0:
+			_dart.queue_free()
+			_dart = null
+			_dart_lleg = null
+			_dart_rleg = null
+			_dart_in = _rng.randf_range(16.0, 30.0)
+		return
+	_dart_in -= delta
+	if _dart_in > 0.0:
+		return
+	if not _try_dart():
+		_dart_in = _rng.randf_range(3.5, 6.5)
+
+
+func _try_dart() -> bool:
+	if _player == null:
+		return false
+	var cam := _player.get_node_or_null("Camera3D") as Camera3D
+	if cam == null:
+		return false
+	var eye: Vector3 = cam.global_position
+	var aim := -cam.global_basis.z
+	aim.y = 0.0
+	if aim.length_squared() < 0.001:
+		return false
+	aim = aim.normalized()
+	var best_score := -1.0
+	var best := {}
+	var space := get_world_3d().direct_space_state
+	for door in _doors:
+		var vertical := bool(door.get("vertical", false))
+		var along := float(door.along)
+		var center := float(door.center)
+		var portal := Vector3(along, 0.0, center) if vertical else Vector3(center, 0.0, along)
+		if _exit_door and portal.distance_to(_exit_door.global_position) < 2.2:
+			continue
+		var flat := portal - eye
+		flat.y = 0.0
+		var dist := flat.length()
+		if dist < 2.6 or dist > 11.0:
+			continue
+		var dir := flat / dist
+		var facing := aim.dot(dir)
+		if facing < 0.2:
+			continue
+		var query := PhysicsRayQueryParameters3D.create(eye, portal + Vector3(0.0, 1.35, 0.0))
+		query.collision_mask = 1
+		query.exclude = [_player.get_rid()]
+		if not space.intersect_ray(query).is_empty():
+			continue
+		var score := facing * 2.0 + (1.0 - dist / 11.0)
+		if score > best_score:
+			best_score = score
+			best = {"vertical": vertical, "along": along, "center": center, "portal": portal}
+	if best.is_empty():
+		return false
+	var vertical: bool = best.vertical
+	var along: float = best.along
+	var center: float = best.center
+	var portal: Vector3 = best.portal
+	var inset := 0.62
+	if vertical:
+		inset = 0.62 if eye.x < along else -0.62
+	else:
+		inset = 0.62 if eye.z < along else -0.62
+	var peek := _rng.randf() < 0.38
+	var span := 0.7 if peek else 2.2
+	var a: Vector3
+	var b: Vector3
+	if vertical:
+		var x := along + inset
+		a = Vector3(x, 0.0, center - span)
+		b = Vector3(x, 0.0, center + span)
+	else:
+		var z := along + inset
+		a = Vector3(center - span, 0.0, z)
+		b = Vector3(center + span, 0.0, z)
+	if _rng.randf() < 0.5:
+		var swap := a
+		a = b
+		b = swap
+	_dart = _make_wisp()
+	add_child(_dart)
+	_dart.global_position = a
+	_dart_a = a
+	_dart_b = b
+	_dart_t = 0.0
+	_dart_dur = 0.46 if peek else 0.26
+	_dart_back = peek
+	_dart_lleg = _dart.get_node_or_null("LegL") as Node3D
+	_dart_rleg = _dart.get_node_or_null("LegR") as Node3D
+	var audio := get_tree().get_first_node_in_group("audio")
+	if audio and audio.has_method("dart_by"):
+		audio.call("dart_by", portal + Vector3(0.0, 1.2, 0.0))
+	return true
+
+
+func _make_wisp() -> Node3D:
+	var root := Node3D.new()
+	root.name = "Dart"
+	var skin := _mat(Color(0.008, 0.008, 0.01), 0.5, 0.0)
+	var bone := _mat(Color(0.002, 0.002, 0.002), 0.75, 0.0)
+	var lleg := Node3D.new()
+	lleg.name = "LegL"
+	lleg.position = Vector3(-0.05, 1.22, 0.0)
+	root.add_child(lleg)
+	_wisp_cap(lleg, 0.028, 0.58, Vector3(0.0, -0.29, 0.0), skin)
+	_wisp_cap(lleg, 0.018, 0.58, Vector3(0.0, -0.84, 0.02), bone)
+	var rleg := Node3D.new()
+	rleg.name = "LegR"
+	rleg.position = Vector3(0.05, 1.2, 0.0)
+	root.add_child(rleg)
+	_wisp_cap(rleg, 0.026, 0.6, Vector3(0.0, -0.3, 0.0), bone)
+	_wisp_cap(rleg, 0.016, 0.56, Vector3(0.0, -0.86, 0.02), skin)
+	_wisp_cap(root, 0.055, 0.42, Vector3(0.0, 1.35, 0.02), skin)
+	_wisp_cap(root, 0.04, 0.36, Vector3(0.0, 1.62, 0.0), bone)
+	_wisp_cap(root, 0.02, 0.7, Vector3(-0.08, 1.15, 0.02), skin)
+	_wisp_cap(root, 0.018, 0.78, Vector3(0.08, 1.12, 0.03), bone)
+	var head := MeshInstance3D.new()
+	var skull := SphereMesh.new()
+	skull.radius = 0.05
+	skull.height = 0.1
+	head.mesh = skull
+	head.position = Vector3(0.0, 1.92, 0.04)
+	head.material_override = skin
+	root.add_child(head)
+	_wisp_eye(root, Vector3(-0.018, 1.94, -0.02))
+	_wisp_eye(root, Vector3(0.018, 1.935, -0.02))
+	return root
+
+
+func _wisp_cap(parent: Node3D, radius: float, height: float, at: Vector3, mat: Material) -> void:
+	var mi := MeshInstance3D.new()
+	var cap := CapsuleMesh.new()
+	cap.radius = radius
+	cap.height = maxf(height, radius * 2.0 + 0.001)
+	mi.mesh = cap
+	mi.position = at
+	mi.material_override = mat
+	parent.add_child(mi)
+
+
+func _wisp_eye(parent: Node3D, at: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.016
+	sphere.height = 0.032
+	mi.mesh = sphere
+	mi.position = at
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = Color(1.0, 0.9, 0.55)
+	mat.emission_enabled = true
+	mat.emission = Color(1.0, 0.82, 0.35)
+	mat.emission_energy_multiplier = 6.0
+	mi.material_override = mat
+	parent.add_child(mi)
 
 
 func _shader_mat(path: String) -> ShaderMaterial:

@@ -11,6 +11,7 @@ var _knock: AudioStreamPlayer3D
 var _hum: AudioStreamPlayer
 var _music: AudioStreamPlayer
 var _steps: AudioStream
+var _scream: AudioStream
 var _started := false
 var _powered := true
 var _drip_in := 1.6
@@ -44,6 +45,7 @@ func _ready() -> void:
 	_music.volume_db = -20.0
 	add_child(_music)
 	_steps = load("res://assets/footsteps.wav")
+	_scream = load("res://assets/scream.wav")
 	_drip = AudioStreamPlayer3D.new()
 	_drip.position = Vector3(0.35, 2.35, -11.5)
 	_drip.unit_size = 2.0
@@ -159,8 +161,15 @@ func rustle() -> void:
 
 
 func scream() -> void:
-	_play(_scream_wav())
-	_play(_tone(70.0, 28.0, 0.9, 0.45))
+	if _scream:
+		var p := AudioStreamPlayer.new()
+		p.stream = _scream
+		p.volume_db = 2.0
+		p.pitch_scale = 0.96
+		add_child(p)
+		p.play()
+		p.finished.connect(p.queue_free)
+	_play(_tone(58.0, 26.0, 0.85, 0.16))
 
 
 func shock() -> void:
@@ -193,6 +202,17 @@ func threat(dist: float) -> void:
 	if dist > 10.0:
 		return
 	_threat = maxf(_threat, clampf(1.0 - dist / 9.0, 0.0, 1.0))
+
+
+func dart_by(at: Vector3) -> void:
+	if _steps:
+		_knock.global_position = at
+		_knock.stream = _steps
+		_knock.volume_db = -4.0
+		_knock.pitch_scale = _rng.randf_range(1.3, 1.5)
+		_knock.play()
+	_play(_burst(0.08, 0.26, 2100.0, true))
+	_play(_tone(520.0, 160.0, 0.1, 0.07))
 
 
 func scuff_at(at: Vector3) -> void:
