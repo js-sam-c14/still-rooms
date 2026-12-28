@@ -66,6 +66,9 @@ var _ghost_left := 0
 var _ghost_at := Vector3.ZERO
 var _ghost_t := 0.0
 var _ghost_room := -1
+var _lock_flash := false
+var _lock_flash_t := 0.0
+var _lock_flash_on := false
 
 
 func build() -> Vector3:
@@ -119,14 +122,30 @@ func note_keys(held: int) -> void:
 
 
 func begin_lock() -> void:
-	if won or locks_open < 2:
+	if won:
+		return
+	if locks_open >= 2:
+		_lock_flash = false
+		if _dark.is_empty():
+			_begin_dark()
+			_dark_left = maxf(_dark_left, 16.0)
+		else:
+			_dark_left = maxf(_dark_left, 10.0)
+		objective = "Last lock. Hold it."
 		return
 	if _dark.is_empty():
-		_begin_dark()
-		_dark_left = maxf(_dark_left, 16.0)
-	else:
-		_dark_left = maxf(_dark_left, 10.0)
-	objective = "Last lock. Hold it."
+		_lock_flash = true
+		_lock_flash_t = 0.0
+		_lock_flash_on = false
+
+
+func end_lock_flash() -> void:
+	if not _lock_flash:
+		return
+	_lock_flash = false
+	if _dark.is_empty():
+		for i in _rects.size():
+			_set_room_level(i, 1.0)
 
 
 func try_lock(area: Area3D) -> bool:
@@ -202,6 +221,7 @@ func _process(delta: float) -> void:
 	if _player == null or _player.get("active") != true or won or dead_run:
 		return
 	_tick_flicker(delta)
+	_tick_lock_flash(delta)
 	if _dark.is_empty():
 		_tick_darts(delta)
 		_blackout_in -= delta
@@ -783,6 +803,7 @@ func _arm_flashlight() -> void:
 func _begin_dark() -> void:
 	_clear_dart(true)
 	_end_blink()
+	_lock_flash = false
 	_ghost_left = 0
 	_ghost_room = -1
 	_dark.clear()
@@ -869,7 +890,7 @@ func _set_room_level(i: int, level: float) -> void:
 
 
 func _tick_flicker(delta: float) -> void:
-	if not _dark.is_empty() or (_dart and is_instance_valid(_dart)):
+	if _lock_flash or not _dark.is_empty() or (_dart and is_instance_valid(_dart)):
 		return
 	if _blink_left > 0:
 		_blink_t -= delta
@@ -895,6 +916,19 @@ func _tick_flicker(delta: float) -> void:
 	_blink_t = 0.04
 	_set_room_level(pick, 0.22)
 	_flicker_in = _rng.randf_range(5.5, 11.0)
+
+
+func _tick_lock_flash(delta: float) -> void:
+	if not _lock_flash or not _dark.is_empty():
+		return
+	_lock_flash_t -= delta
+	if _lock_flash_t > 0.0:
+		return
+	_lock_flash_on = not _lock_flash_on
+	_lock_flash_t = 0.04 if _lock_flash_on else 0.055
+	var level := 1.0 if _lock_flash_on else 0.05
+	for i in _rects.size():
+		_set_room_level(i, level)
 
 
 func _end_blink() -> void:

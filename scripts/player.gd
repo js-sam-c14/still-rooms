@@ -24,7 +24,7 @@ const RELOAD_TIME := 1.45
 const LOOK_SENS := 0.0022
 const PITCH_LIM := PI * 0.5 - 0.02
 const INTERACT_RANGE := 2.6
-const HOLD_TIME := 1.65
+const HOLD_TIME := 2.45
 const NOTE_TEXT := "The lights stay on if someone is still walking. You have been walking for a while."
 
 var look_scale := 1.0
@@ -607,6 +607,8 @@ func _tick_hold(delta: float) -> void:
 		if _hold > 0.0:
 			_hold = 0.0
 			hold_changed.emit(0.0)
+			if level and level.has_method("end_lock_flash"):
+				level.call("end_lock_flash")
 		_hold_area = null
 		return
 	var fresh := _hold_area != area or _hold <= 0.0
@@ -625,6 +627,8 @@ func _tick_hold(delta: float) -> void:
 	_hold = 0.0
 	_hold_area = null
 	hold_changed.emit(0.0)
+	if level and level.has_method("end_lock_flash"):
+		level.call("end_lock_flash")
 	if level and level.has_method("try_lock") and bool(level.call("try_lock", area)):
 		keys = maxi(keys - 1, 0)
 		has_key = keys > 0
