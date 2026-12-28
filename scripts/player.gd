@@ -25,7 +25,8 @@ const PITCH_LIM := PI * 0.5 - 0.02
 const INTERACT_RANGE := 2.6
 const NOTE_TEXT := "The lights stay on if someone is still walking. You have been walking for a while."
 
-var active := false
+var look_scale := 1.0
+var invert_look := false
 var yaw := 0.0
 var pitch := 0.0
 var crouching := false
@@ -137,10 +138,11 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause"):
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var sens := LOOK_SENS * (0.48 if Input.is_action_pressed("aim") and gun_owned else 1.0)
+		var sens := LOOK_SENS * look_scale * (0.48 if Input.is_action_pressed("aim") and gun_owned else 1.0)
 		yaw -= event.relative.x * sens
 		# Mouse down (positive Y) looks down.
-		pitch += event.relative.y * sens
+		var look_y := -1.0 if invert_look else 1.0
+		pitch += event.relative.y * sens * look_y
 		pitch = clampf(pitch, -PITCH_LIM, PITCH_LIM)
 	if event.is_action_pressed("interact"):
 		_interact()

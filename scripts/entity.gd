@@ -24,7 +24,7 @@ var _lunged := false
 var _phase := 0.0
 var _frozen := false
 var _was_frozen := false
-var _step := 0
+var _step_sign := 0.0
 var _stuck := 0.0
 var _bias := 0.0
 var _flee_t := 0.0
@@ -200,6 +200,11 @@ func _run_away(delta: float) -> void:
 	var dir: Vector3 = to / maxf(to.length(), 0.001)
 	if _bias != 0.0:
 		dir = (dir + Vector3(-dir.z, 0.0, dir.x) * _bias).normalized()
+	if _player:
+		var push: Vector3 = global_position - _player.global_position
+		push.y = 0.0
+		if push.length() < 2.6 and push.length() > 0.05:
+			dir = (dir + push.normalized() * 1.8).normalized()
 	if absf(dir.x) + absf(dir.z) > 0.01:
 		look_at(global_position + Vector3(dir.x, 0.0, dir.z), Vector3.UP)
 	velocity.x = dir.x * 8.4
@@ -311,14 +316,14 @@ func _animate(delta: float, dist: float) -> void:
 		var chasing := dist < 4.2 or fleeing
 		lean = -0.42 if chasing else -0.2
 		var rate := (11.0 if fleeing else (8.4 if chasing else 5.2)) * rate_boost
-		var before := _phase
 		_phase += delta * rate
-		if int(floor(before)) != int(floor(_phase)):
-			var audio := get_tree().get_first_node_in_group("audio")
-			if audio and audio.has_method("scuff_at"):
-				audio.call("scuff_at", global_position)
-			_step += 1
 		var swing := sin(_phase)
+		var sign := 1.0 if swing >= 0.0 else -1.0
+		if sign != _step_sign:
+			_step_sign = sign
+			var audio := get_tree().get_first_node_in_group("audio")
+			if audio and audio.has_method("monster_step"):
+				audio.call("monster_step", global_position, fleeing)
 		var leg := 0.7 if fleeing else 0.5
 		_lleg.rotation.x = swing * leg
 		_rleg.rotation.x = -swing * leg

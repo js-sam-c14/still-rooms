@@ -53,6 +53,13 @@ var _dart_t := 0.0
 var _dart_dur := 0.3
 var _dart_back := false
 var _dart_in := 9.0
+var auto_torch := true
+var _blink_left := 0
+var _blink_on := true
+var _blink_t := 0.0
+var _blink_room := -1
+var _dart_rooms: Array[int] = []
+var _dart_step := 0.0
 
 
 func build() -> Vector3:
@@ -735,8 +742,12 @@ func _furthest_room() -> int:
 func _arm_flashlight() -> void:
 	if _player == null:
 		return
-	_player.set("light_on", true)
 	var left = _player.get("battery")
+	if not auto_torch:
+		if left == null or float(left) < 20.0:
+			_player.set("battery", 45.0)
+		return
+	_player.set("light_on", true)
 	if left == null or float(left) < 100.0:
 		_player.set("battery", 100.0)
 	var cam := _player.get_node_or_null("Camera3D") as Node3D
@@ -751,6 +762,8 @@ func _arm_flashlight() -> void:
 
 
 func _begin_dark() -> void:
+	_clear_dart(true)
+	_end_blink()
 	_dark.clear()
 	for i in _rects.size():
 		_dark.append(i)
@@ -819,34 +832,55 @@ func _end_dark(restore: bool) -> void:
 
 
 func _set_room(i: int, on: bool) -> void:
+	_set_room_level(i, 1.0 if on else 0.0)
+
+
+func _set_room_level(i: int, level: float) -> void:
 	if i < 0 or i >= _rects.size():
 		return
 	var room: Dictionary = _rects[i]
-	room["on"] = on
+	room["on"] = level > 0.5
 	for entry in room.get("lights", []):
 		var mat: StandardMaterial3D = entry.mesh
 		var light: OmniLight3D = entry.light
-		mat.emission_energy_multiplier = 0.28 if on else 0.0
-		light.light_energy = 0.55 if on else 0.0
+		mat.emission_energy_multiplier = 0.28 * level
+		light.light_energy = 0.55 * level
 
 
 func _tick_flicker(delta: float) -> void:
-	if _flicker_left > 0.0:
-		_flicker_left -= delta
-		if _flicker_left <= 0.0 and _flicker_room >= 0 and not _dark.has(_flicker_room):
-			_set_room(_flicker_room, true)
+	if not _dark.is_empty() or (_dart and is_instance_valid(_dart)):
+		return
+	if _blink_left > 0:
+		_blink_t -= delta
+		if _blink_t <= 0.0:
+			_blink_on = not _blink_on
+			_set_room_level(_blink_room, 0.95 if _blink_on else 0.22)
+			_blink_t = 0.09 if _blink_on else 0.045
+			if _blink_on:
+				_blink_left -= 1
+				if _blink_left <= 0:
+					_set_room_level(_blink_room, 1.0)
+					_blink_room = -1
 		return
 	_flicker_in -= delta
-	if _flicker_in > 0.0 or _rects.is_empty():
+	if _flicker_in > 0.0 or _rects.is_empty() or _player == null:
 		return
-	var pick := _rng.randi() % _rects.size()
-	if _dark.has(pick):
-		_flicker_in = 1.2
-		return
-	_set_room(pick, false)
-	_flicker_room = pick
-	_flicker_left = _rng.randf_range(0.04, 0.14)
-	_flicker_in = _rng.randf_range(2.8, 7.0)
+	var pick := _room_at(_player.global_position)
+	if _rng.randf() < 0.4:
+		pick = _rng.randi() % _rects.size()
+	_blink_room = pick
+	_blink_left = _rng.randi_range(3, 5)
+	_blink_on = false
+	_blink_t = 0.04
+	_set_room_level(pick, 0.22)
+	_flicker_in = _rng.randf_range(5.5, 11.0)
+
+
+func _end_blink() -> void:
+	if _blink_room >= 0:
+		_set_room_level(_blink_room, 1.0)
+	_blink_left = 0
+	_blink_room = -1
 
 
 func next_waypoint(from: Vector3, to: Vector3) -> Vector3:
@@ -1707,19 +1741,53 @@ func _paint_lock(node: Node, mat: Material) -> void:
 
 
 func flee_point(from: Vector3) -> Vector3:
-	var best := _center(0)
-	var best_d := -1.0
-	var origin: Vector3 = from
+	var origin := from
+	var push := Vector3(1, 0, 0)
+	var player_room := -1
 	if _player:
 		origin = _player.global_position
+		player_room = _room_at(origin)
+		push = from - origin
+		push.y = 0.0
+		if push.length() < 0.25:
+			push = Vector3(1, 0, 0)
+		else:
+			push = push.normalized()
+	var best := from + push * 6.0
+	var best_score := -1.0e9
 	for i in _rects.size():
-		if i == _exit_i or str(_rects[i].kind) == "exit":
+		if i == _exit_i or i == player_room or str(_rects[i].kind) == "exit":
 			continue
-		var d := _center(i).distance_squared_to(origin)
-		if d > best_d:
-			best_d = d
-			best = _center(i)
-	return next_waypoint(from, best)
+		var center := _center(i)
+		var dir := center - from
+		dir.y = 0.0
+		if dir.length() < 0.4:
+			continue
+		var score := dir.normalized().dot(push) * 3.0 + minf(dir.length(), 18.0) * 0.04
+		var closest := _segment_closest(from, center, origin)
+		if closest.distance_to(origin) < 2.5:
+			score -= 6.0
+		if score > best_score:
+			best_score = score
+			best = center
+	var step := next_waypoint(from, best)
+	var to_step := step - from
+	var to_player := origin - from
+	to_step.y = 0.0
+	to_player.y = 0.0
+	if to_player.length() < 5.0 and to_step.length() > 0.2 and to_step.normalized().dot(to_player.normalized()) > 0.35:
+		return from + push * 6.0
+	return step
+
+
+func _segment_closest(a: Vector3, b: Vector3, p: Vector3) -> Vector3:
+	var ab := b - a
+	ab.y = 0.0
+	var denom := ab.length_squared()
+	if denom < 0.001:
+		return a
+	var t := clampf((p - a).dot(ab) / denom, 0.0, 1.0)
+	return a + ab * t
 
 
 func _lair_room(here: int) -> int:
@@ -1756,32 +1824,48 @@ func _lair_room(here: int) -> int:
 func _tick_darts(delta: float) -> void:
 	if _dart and is_instance_valid(_dart):
 		_dart_t += delta
+		_dart_step -= delta
 		var u := clampf(_dart_t / _dart_dur, 0.0, 1.0)
-		var shown := u
-		if _dart_back:
-			shown = 1.0 - absf(u * 2.0 - 1.0)
-		_dart.global_position = _dart_a.lerp(_dart_b, shown)
+		_dart.global_position = _dart_a.lerp(_dart_b, u)
 		var dir := _dart_b - _dart_a
 		dir.y = 0.0
 		if dir.length() > 0.05:
 			_dart.look_at(_dart.global_position + dir.normalized(), Vector3.UP)
-		var swing := sin(_dart_t * 26.0)
+		var swing := sin(_dart_t * 16.0)
 		if _dart_lleg:
-			_dart_lleg.rotation.x = swing * 1.0
+			_dart_lleg.rotation.x = swing * 0.9
 		if _dart_rleg:
-			_dart_rleg.rotation.x = -swing * 1.0
+			_dart_rleg.rotation.x = -swing * 0.9
+		var pulse := 0.28 + absf(sin(_dart_t * 22.0)) * 0.72
+		for room_i in _dart_rooms:
+			_set_room_level(room_i, pulse)
+		if _dart_step <= 0.0:
+			_dart_step = 0.2
+			var audio := get_tree().get_first_node_in_group("audio")
+			if audio and audio.has_method("monster_step"):
+				audio.call("monster_step", _dart.global_position, true)
 		if u >= 1.0:
-			_dart.queue_free()
-			_dart = null
-			_dart_lleg = null
-			_dart_rleg = null
-			_dart_in = _rng.randf_range(16.0, 30.0)
+			_clear_dart(true)
+			_dart_in = _rng.randf_range(14.0, 26.0)
 		return
 	_dart_in -= delta
 	if _dart_in > 0.0:
 		return
 	if not _try_dart():
-		_dart_in = _rng.randf_range(3.5, 6.5)
+		_dart_in = _rng.randf_range(4.0, 7.5)
+
+
+func _clear_dart(restore: bool) -> void:
+	if restore:
+		for room_i in _dart_rooms:
+			if _dark.is_empty():
+				_set_room_level(room_i, 1.0)
+	_dart_rooms.clear()
+	if _dart and is_instance_valid(_dart):
+		_dart.queue_free()
+	_dart = null
+	_dart_lleg = null
+	_dart_rleg = null
 
 
 func _try_dart() -> bool:
@@ -1830,41 +1914,56 @@ func _try_dart() -> bool:
 	var along: float = best.along
 	var center: float = best.center
 	var portal: Vector3 = best.portal
-	var inset := 0.62
+	var into := Vector3.ZERO
 	if vertical:
-		inset = 0.62 if eye.x < along else -0.62
+		into = Vector3(-1.0, 0.0, 0.0) if eye.x < along else Vector3(1.0, 0.0, 0.0)
 	else:
-		inset = 0.62 if eye.z < along else -0.62
-	var peek := _rng.randf() < 0.38
-	var span := 0.7 if peek else 2.2
-	var a: Vector3
-	var b: Vector3
-	if vertical:
-		var x := along + inset
-		a = Vector3(x, 0.0, center - span)
-		b = Vector3(x, 0.0, center + span)
-	else:
-		var z := along + inset
-		a = Vector3(center - span, 0.0, z)
-		b = Vector3(center + span, 0.0, z)
-	if _rng.randf() < 0.5:
-		var swap := a
-		a = b
-		b = swap
+		into = Vector3(0.0, 0.0, -1.0) if eye.z < along else Vector3(0.0, 0.0, 1.0)
+	var side := Vector3(-into.z, 0.0, into.x)
+	var side_sign := 1.0 if _rng.randf() < 0.5 else -1.0
+	var far_i := _room_at(portal - into * 1.5)
+	var near_i := _room_at(portal + into * 1.3)
+	if far_i == near_i:
+		return false
+	var a := portal - into * _rng.randf_range(2.0, 3.1) + side * side_sign * _rng.randf_range(0.3, 1.3)
+	var b := portal + into * _rng.randf_range(3.4, 5.4) - side * side_sign * _rng.randf_range(1.0, 2.4)
+	a = _clamp_room(a, far_i, 0.55)
+	b = _clamp_room(b, near_i, 0.7)
+	var travel := b - a
+	if absf(travel.dot(into)) < 2.3:
+		return false
+	var player_flat := Vector3(eye.x, 0.0, eye.z)
+	var closest := _segment_closest(a, b, player_flat)
+	if closest.distance_to(player_flat) < 2.15:
+		b += side * side_sign * 1.6
+		b = _clamp_room(b, near_i, 0.7)
+		closest = _segment_closest(a, b, player_flat)
+		if closest.distance_to(player_flat) < 1.7:
+			return false
+	_end_blink()
 	_dart = _make_wisp()
 	add_child(_dart)
 	_dart.global_position = a
 	_dart_a = a
 	_dart_b = b
 	_dart_t = 0.0
-	_dart_dur = 0.46 if peek else 0.26
-	_dart_back = peek
+	_dart_dur = clampf(a.distance_to(b) / 6.0, 0.7, 1.35)
+	_dart_step = 0.0
 	_dart_lleg = _dart.get_node_or_null("LegL") as Node3D
 	_dart_rleg = _dart.get_node_or_null("LegR") as Node3D
-	var audio := get_tree().get_first_node_in_group("audio")
-	if audio and audio.has_method("dart_by"):
-		audio.call("dart_by", portal + Vector3(0.0, 1.2, 0.0))
+	_dart_rooms = [far_i, near_i]
 	return true
+
+
+func _clamp_room(p: Vector3, i: int, margin: float) -> Vector3:
+	if i < 0 or i >= _rects.size():
+		return Vector3(p.x, 0.0, p.z)
+	var room: Dictionary = _rects[i]
+	return Vector3(
+		clampf(p.x, float(room.min_x) + margin, float(room.max_x) - margin),
+		0.0,
+		clampf(p.z, float(room.min_z) + margin, float(room.max_z) - margin)
+	)
 
 
 func _make_wisp() -> Node3D:

@@ -24,6 +24,12 @@ var _win: CanvasLayer
 var _death: CanvasLayer
 var _rooms: Node
 var _dead := false
+var _pause_main: PanelContainer
+var _pause_opts: PanelContainer
+var _master := 0.85
+var _sens := 1.0
+var _auto_torch := true
+var _invert := false
 
 
 func _ready() -> void:
@@ -62,6 +68,7 @@ func _ready() -> void:
 	_player.ammo_changed.connect(_on_ammo)
 	_player.note_changed.connect(_on_note)
 	_player.hit_marked.connect(_on_hit)
+	_load_cfg()
 	_build_hud()
 	_build_title()
 	_build_pause()
@@ -566,10 +573,10 @@ func _build_pause() -> void:
 	_pause.add_child(dim)
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -140
-	panel.offset_top = -130
-	panel.offset_right = 140
-	panel.offset_bottom = 130
+	panel.offset_left = -150
+	panel.offset_top = -150
+	panel.offset_right = 150
+	panel.offset_bottom = 170
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.05, 0.055, 0.92)
 	style.border_color = Color(0.45, 0.42, 0.36)
@@ -577,6 +584,7 @@ func _build_pause() -> void:
 	style.set_content_margin_all(18)
 	panel.add_theme_stylebox_override("panel", style)
 	_pause.add_child(panel)
+	_pause_main = panel
 	var box := VBoxContainer.new()
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_theme_constant_override("separation", 8)
@@ -587,8 +595,13 @@ func _build_pause() -> void:
 	label.add_theme_color_override("font_color", Color("f2efe8"))
 	box.add_child(label)
 	box.add_child(_menu_button("Resume", func() -> void: _set_paused(false)))
+	box.add_child(_menu_button("Settings", func() -> void:
+		_pause_main.visible = false
+		_pause_opts.visible = true
+	))
 	box.add_child(_menu_button("Restart", _restart))
 	box.add_child(_menu_button("Quit", _quit))
+	_build_settings(style)
 
 
 func _enter() -> void:
@@ -608,6 +621,9 @@ func _set_paused(on: bool) -> void:
 		return
 	_paused = on
 	_pause.visible = on
+	_pause_main.visible = true
+	if _pause_opts:
+		_pause_opts.visible = false
 	_player.active = not on
 	get_tree().paused = on
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
@@ -772,6 +788,106 @@ func _build_death() -> void:
 	box.add_child(row)
 	row.add_child(_menu_button("Restart", _restart))
 	row.add_child(_menu_button("Quit", _quit))
+
+
+func _build_settings(style: StyleBoxFlat) -> void:
+	var panel := PanelContainer.new()
+	panel.visible = false
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.offset_left = -180
+	panel.offset_top = -190
+	panel.offset_right = 180
+	panel.offset_bottom = 190
+	panel.add_theme_stylebox_override("panel", style)
+	_pause.add_child(panel)
+	_pause_opts = panel
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	panel.add_child(box)
+	var title := Label.new()
+	title.text = "SETTINGS"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_color_override("font_color", Color("f2efe8"))
+	box.add_child(title)
+	box.add_child(_slider_row("Volume", _master, func(v: float) -> void:
+		_master = v
+		_apply_cfg()
+		_save_cfg()
+	))
+	box.add_child(_slider_row("Look sensitivity", (_sens - 0.45) / 1.55, func(v: float) -> void:
+		_sens = lerpf(0.45, 2.0, v)
+		_apply_cfg()
+		_save_cfg()
+	))
+	var torch := CheckBox.new()
+	torch.text = "Torch on when the lights die"
+	torch.button_pressed = _auto_torch
+	torch.toggled.connect(func(on: bool) -> void:
+		_auto_torch = on
+		_apply_cfg()
+		_save_cfg()
+	)
+	box.add_child(torch)
+	var invert := CheckBox.new()
+	invert.text = "Invert look"
+	invert.button_pressed = _invert
+	invert.toggled.connect(func(on: bool) -> void:
+		_invert = on
+		_apply_cfg()
+		_save_cfg()
+	)
+	box.add_child(invert)
+	box.add_child(_menu_button("Back", func() -> void:
+		_pause_opts.visible = false
+		_pause_main.visible = true
+	))
+
+
+func _slider_row(caption: String, value: float, cb: Callable) -> VBoxContainer:
+	var row := VBoxContainer.new()
+	var label := Label.new()
+	label.text = caption
+	label.add_theme_color_override("font_color", Color("c8c2b6"))
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.01
+	slider.value = clampf(value, 0.0, 1.0)
+	slider.custom_minimum_size = Vector2(240, 18)
+	slider.value_changed.connect(cb)
+	row.add_child(slider)
+	return row
+
+
+func _load_cfg() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://still_rooms.cfg") == OK:
+		_master = float(cfg.get_value("opt", "master", _master))
+		_sens = float(cfg.get_value("opt", "sens", _sens))
+		_auto_torch = cfg.get_value("opt", "torch", _auto_torch) == true
+		_invert = cfg.get_value("opt", "invert", _invert) == true
+	_apply_cfg()
+
+
+func _save_cfg() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("opt", "master", _master)
+	cfg.set_value("opt", "sens", _sens)
+	cfg.set_value("opt", "torch", _auto_torch)
+	cfg.set_value("opt", "invert", _invert)
+	cfg.save("user://still_rooms.cfg")
+
+
+func _apply_cfg() -> void:
+	var bus := AudioServer.get_bus_index("Master")
+	if bus >= 0:
+		AudioServer.set_bus_volume_db(bus, linear_to_db(clampf(_master, 0.001, 1.0)))
+	if _player:
+		_player.look_scale = _sens
+		_player.invert_look = _invert
+	if _rooms:
+		_rooms.auto_torch = _auto_torch
 
 
 func _menu_button(text: String, cb: Callable) -> Button:
