@@ -60,6 +60,10 @@ var _blink_t := 0.0
 var _blink_room := -1
 var _dart_rooms: Array[int] = []
 var _dart_step := 0.0
+var _ghost_left := 0
+var _ghost_at := Vector3.ZERO
+var _ghost_t := 0.0
+var _ghost_room := -1
 
 
 func build() -> Vector3:
@@ -109,6 +113,17 @@ func note_keys(held: int) -> void:
 		objective = "Find the key rooms (%d/3)" % found
 	else:
 		objective = "Put the keys in the locks (%d/3)" % locks_open
+
+
+func begin_lock() -> void:
+	if won or locks_open < 2:
+		return
+	if _dark.is_empty():
+		_begin_dark()
+		_dark_left = maxf(_dark_left, 16.0)
+	else:
+		_dark_left = maxf(_dark_left, 10.0)
+	objective = "Last lock. Hold it."
 
 
 func try_lock(area: Area3D) -> bool:
@@ -642,7 +657,7 @@ func _place_locks(origin: Vector3, inward: Vector3, vertical: bool, host: Node3D
 		lock.position = pos - host.position if host else pos
 		parent.add_child(lock)
 		_face_label(lock, inward)
-		var area := _use_area("lock", "Insert key", pos + inward.normalized() * 0.22, Vector3(0.42, 0.55, 0.42))
+		var area := _use_area("lock", "Hold E", pos + inward.normalized() * 0.22, Vector3(0.42, 0.55, 0.42))
 		area.set_meta("mesh", lock)
 		area.set_meta("filled", false)
 		area.set_meta("index", i)
@@ -764,6 +779,8 @@ func _arm_flashlight() -> void:
 func _begin_dark() -> void:
 	_clear_dart(true)
 	_end_blink()
+	_ghost_left = 0
+	_ghost_room = -1
 	_dark.clear()
 	for i in _rects.size():
 		_dark.append(i)
@@ -1166,7 +1183,7 @@ func _dress() -> void:
 		var kind := str(room.kind)
 		var c := _center(i)
 		if kind == "start":
-			_place_note(c + Vector3(-2.2, 0.0, 1.2), "Three key rooms. Each holds one brass key. Fit them into the three locks on the green door. The pistol and a few rounds are on the desk.")
+			_place_note(c + Vector3(-2.2, 0.0, 1.2), "Three key rooms. Each holds one brass key. Hold each lock until it turns. The pistol and a few rounds are on the desk.")
 			_shelf(_wall_spot(room, 0.9), _inward_of(room, _wall_spot(room, 0.9)))
 			continue
 		if kind == "hall":
@@ -1848,11 +1865,37 @@ func _tick_darts(delta: float) -> void:
 			_clear_dart(true)
 			_dart_in = _rng.randf_range(14.0, 26.0)
 		return
+	if _ghost_left > 0:
+		_ghost_t -= delta
+		if _ghost_room >= 0 and _dark.is_empty():
+			_set_room_level(_ghost_room, 0.45 + absf(sin(_ghost_t * 18.0)) * 0.4)
+		if _ghost_t <= 0.0:
+			_ghost_t = 0.22
+			var audio := get_tree().get_first_node_in_group("audio")
+			if audio and audio.has_method("monster_step"):
+				audio.call("monster_step", _ghost_at, true)
+			_ghost_left -= 1
+			if _ghost_left <= 0:
+				if _ghost_room >= 0 and _dark.is_empty():
+					_set_room_level(_ghost_room, 1.0)
+				_ghost_room = -1
+				_dart_in = _rng.randf_range(9.0, 16.0)
+		return
 	_dart_in -= delta
 	if _dart_in > 0.0:
 		return
-	if not _try_dart():
-		_dart_in = _rng.randf_range(4.0, 7.5)
+	var want_ghost := _rng.randf() < 0.55
+	if want_ghost:
+		if _try_ghost():
+			return
+		if _try_dart():
+			return
+	else:
+		if _try_dart():
+			return
+		if _try_ghost():
+			return
+	_dart_in = _rng.randf_range(4.0, 7.5)
 
 
 func _clear_dart(restore: bool) -> void:
@@ -1866,6 +1909,61 @@ func _clear_dart(restore: bool) -> void:
 	_dart = null
 	_dart_lleg = null
 	_dart_rleg = null
+
+
+
+func _try_ghost() -> bool:
+	if _player == null:
+		return false
+	var cam := _player.get_node_or_null("Camera3D") as Camera3D
+	if cam == null:
+		return false
+	var eye: Vector3 = cam.global_position
+	var aim := -cam.global_basis.z
+	aim.y = 0.0
+	if aim.length_squared() < 0.001:
+		return false
+	aim = aim.normalized()
+	var best_score := -1.0
+	var best := {}
+	for door in _doors:
+		var vertical := bool(door.get("vertical", false))
+		var along := float(door.along)
+		var center := float(door.center)
+		var portal := Vector3(along, 0.0, center) if vertical else Vector3(center, 0.0, along)
+		if _exit_door and portal.distance_to(_exit_door.global_position) < 2.2:
+			continue
+		var flat := portal - eye
+		flat.y = 0.0
+		var dist := flat.length()
+		if dist < 3.4 or dist > 13.5:
+			continue
+		var dir := flat / dist
+		var facing := aim.dot(dir)
+		if facing > 0.62:
+			continue
+		var score := (1.0 - maxf(facing, 0.0)) * 1.4 + (1.0 - dist / 13.5)
+		if score > best_score:
+			best_score = score
+			best = {"vertical": vertical, "along": along, "portal": portal}
+	if best.is_empty():
+		return false
+	var vertical: bool = best.vertical
+	var along: float = best.along
+	var portal: Vector3 = best.portal
+	var into := Vector3.ZERO
+	if vertical:
+		into = Vector3(-1.0, 0.0, 0.0) if eye.x < along else Vector3(1.0, 0.0, 0.0)
+	else:
+		into = Vector3(0.0, 0.0, -1.0) if eye.z < along else Vector3(0.0, 0.0, 1.0)
+	var far := portal - into * _rng.randf_range(1.6, 2.6)
+	var far_i := _room_at(far)
+	far = _clamp_room(far, far_i, 0.55)
+	_ghost_at = far + Vector3(0.0, 0.15, 0.0)
+	_ghost_left = _rng.randi_range(5, 7)
+	_ghost_t = 0.0
+	_ghost_room = far_i if far_i != _room_at(eye) else -1
+	return true
 
 
 func _try_dart() -> bool:

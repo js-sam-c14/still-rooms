@@ -5,6 +5,7 @@ signal prompt_changed(text: String)
 signal ammo_changed(text: String, show: bool)
 signal note_changed(open: bool)
 signal hit_marked
+signal hold_changed(progress: float)
 
 const RADIUS := 0.32
 const HEIGHT_STAND := 1.74
@@ -23,6 +24,7 @@ const RELOAD_TIME := 1.45
 const LOOK_SENS := 0.0022
 const PITCH_LIM := PI * 0.5 - 0.02
 const INTERACT_RANGE := 2.6
+const HOLD_TIME := 1.65
 const NOTE_TEXT := "The lights stay on if someone is still walking. You have been walking for a while."
 
 var look_scale := 1.0
@@ -90,6 +92,8 @@ var _flash_t := 0.0
 var _audio: Node
 var _prompt := ""
 var _safe := Vector3.ZERO
+var _hold := 0.0
+var _hold_area: Area3D
 
 
 func _ready() -> void:
@@ -308,6 +312,7 @@ func _physics_process(delta: float) -> void:
 
 	_notice()
 	_update_note()
+	_tick_hold(delta)
 	_refresh_prompt()
 
 
@@ -423,15 +428,9 @@ func _interact() -> void:
 		if _audio and _audio.has_method("pickup"):
 			_audio.pickup()
 	elif kind == "lock":
-		if keys <= 0:
-			if _audio and _audio.has_method("rattle"):
-				_audio.rattle()
-			return
-		if level and level.has_method("try_lock") and bool(level.call("try_lock", area)):
-			keys = maxi(keys - 1, 0)
-			has_key = keys > 0
-			if _audio and _audio.has_method("unlock"):
-				_audio.unlock()
+		if keys <= 0 and _audio and _audio.has_method("rattle"):
+			_audio.rattle()
+		return
 	elif kind == "ammo":
 		reserve += 4
 		_hide_pickup(area)
@@ -594,6 +593,44 @@ func _update_note() -> void:
 		note_changed.emit(false)
 
 
+func _tick_hold(delta: float) -> void:
+	var area := _interact_area()
+	var holding := Input.is_action_pressed("interact") and not note_open
+	var can := false
+	if area != null and holding:
+		var kind := str(area.get_meta("kind"))
+		if kind == "lock" and not bool(area.get_meta("filled", false)) and keys > 0:
+			can = true
+	if not can:
+		if _hold > 0.0:
+			_hold = 0.0
+			hold_changed.emit(0.0)
+		_hold_area = null
+		return
+	var fresh := _hold_area != area or _hold <= 0.0
+	_hold_area = area
+	if fresh:
+		_hold = 0.0
+		if level and level.has_method("begin_lock"):
+			level.call("begin_lock")
+		if _audio and _audio.has_method("rattle"):
+			_audio.rattle()
+	_hold += delta
+	var u := clampf(_hold / HOLD_TIME, 0.0, 1.0)
+	hold_changed.emit(u)
+	if _hold < HOLD_TIME:
+		return
+	_hold = 0.0
+	_hold_area = null
+	hold_changed.emit(0.0)
+	if level and level.has_method("try_lock") and bool(level.call("try_lock", area)):
+		keys = maxi(keys - 1, 0)
+		has_key = keys > 0
+		if _audio and _audio.has_method("unlock"):
+			_audio.unlock()
+	_refresh_prompt()
+
+
 func _refresh_prompt() -> void:
 	var next := ""
 	if not note_open:
@@ -605,6 +642,8 @@ func _refresh_prompt() -> void:
 					next = ""
 				elif kind == "lock" and keys <= 0:
 					next = "Need a key"
+				elif kind == "lock":
+					next = "Hold E"
 				else:
 					next = str(area.get_meta("label"))
 	if next != _prompt:

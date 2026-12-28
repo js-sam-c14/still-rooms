@@ -17,6 +17,8 @@ var _note: PanelContainer
 var _hit: ColorRect
 var _stam_fill: ColorRect
 var _batt_fill: ColorRect
+var _hold_back: ColorRect
+var _hold_fill: ColorRect
 var _objective: Label
 var _note_label: Label
 var _hurt: ColorRect
@@ -68,6 +70,7 @@ func _ready() -> void:
 	_player.ammo_changed.connect(_on_ammo)
 	_player.note_changed.connect(_on_note)
 	_player.hit_marked.connect(_on_hit)
+	_player.hold_changed.connect(_on_hold)
 	_load_cfg()
 	_build_hud()
 	_build_title()
@@ -359,6 +362,26 @@ func _build_hud() -> void:
 	_prompt.add_theme_color_override("font_color", Color("e7e2d8"))
 	_prompt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_prompt)
+	_hold_back = ColorRect.new()
+	_hold_back.color = Color(0.08, 0.07, 0.05, 0.88)
+	_hold_back.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hold_back.offset_left = -82
+	_hold_back.offset_right = 82
+	_hold_back.offset_top = -122
+	_hold_back.offset_bottom = -110
+	_hold_back.visible = false
+	_hold_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_hold_back)
+	_hold_fill = ColorRect.new()
+	_hold_fill.color = Color(0.82, 0.66, 0.32)
+	_hold_fill.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	_hold_fill.offset_left = -80
+	_hold_fill.offset_right = -80
+	_hold_fill.offset_top = -120
+	_hold_fill.offset_bottom = -112
+	_hold_fill.visible = false
+	_hold_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_hold_fill)
 	_ammo = Label.new()
 	_ammo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	_ammo.offset_left = -220
@@ -540,7 +563,7 @@ func _build_title() -> void:
 	title.add_theme_color_override("font_color", Color("f2efe8"))
 	box.add_child(title)
 	var blurb := Label.new()
-	blurb.text = "Find three keys. Fit them in the locks. Don't let the dark walk."
+	blurb.text = "Find three keys. Hold the locks until they turn. Don't let the dark walk."
 	blurb.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	blurb.add_theme_color_override("font_color", Color("e7e2d8"))
 	box.add_child(blurb)
@@ -555,7 +578,7 @@ func _build_title() -> void:
 	quit.pressed.connect(_quit)
 	box.add_child(quit)
 	var keys := Label.new()
-	keys.text = "WASD   Shift run   F light   RMB aim   E use\nPistol and rounds are on the desk. Three keys, three locks, then the green EXIT."
+	keys.text = "WASD   Shift run   F light   RMB aim   Hold E on a lock\nPistol and rounds are on the desk. Three keys, three locks, then the green EXIT."
 	keys.add_theme_color_override("font_color", Color("9a9488"))
 	keys.add_theme_font_size_override("font_size", 13)
 	box.add_child(keys)
@@ -627,6 +650,15 @@ func _set_paused(on: bool) -> void:
 	_player.active = not on
 	get_tree().paused = on
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if on else Input.MOUSE_MODE_CAPTURED
+
+
+func _on_hold(u: float) -> void:
+	var show := u > 0.01
+	if _hold_back:
+		_hold_back.visible = show
+	if _hold_fill:
+		_hold_fill.visible = show
+		_hold_fill.offset_right = -80.0 + 160.0 * clampf(u, 0.0, 1.0)
 
 
 func _on_prompt(text: String) -> void:
