@@ -54,7 +54,7 @@ func _ready() -> void:
 	if beat is AudioStreamWAV:
 		beat.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	_pulse.stream = beat
-	_pulse.volume_db = -22.0
+	_pulse.volume_db = 0.0
 	_pulse.pitch_scale = 0.92
 	add_child(_pulse)
 	_steps = load("res://assets/footsteps.wav")
@@ -105,7 +105,7 @@ func _process(delta: float) -> void:
 		_heart_target = move_toward(_heart_target, 0.0, delta * 0.45)
 	_heart_level = lerpf(_heart_level, _heart_target, 1.0 - exp(-1.6 * delta))
 	if _pulse:
-		_pulse.volume_db = lerpf(-22.0, -8.0, _heart_level)
+		_pulse.volume_db = lerpf(0.0, 9.0, _heart_level)
 		_pulse.pitch_scale = lerpf(0.92, 1.42, _heart_level)
 	if _hum and _powered:
 		_hum.volume_db = -17.5 + sin(Time.get_ticks_msec() * 0.003) * 1.4
