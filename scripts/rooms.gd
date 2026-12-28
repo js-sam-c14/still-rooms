@@ -201,7 +201,7 @@ func entity_departed() -> void:
 	_entity = null
 	_leaving = false
 	if not won and not dead_run:
-		_blackout_in = maxf(7.0, 12.0 - float(_kills) * 1.5)
+		_blackout_in = maxf(11.0, 16.0 - float(_kills) * 0.7)
 
 
 func _process(delta: float) -> void:
@@ -1915,41 +1915,24 @@ func _segment_closest(a: Vector3, b: Vector3, p: Vector3) -> Vector3:
 
 
 func _lair_room(here: int) -> int:
-	var max_hops := 3
-	if _kills >= 2:
-		max_hops = 1
-	elif _kills == 1:
-		max_hops = 2
-	var want_far := _kills <= 0
+	var min_dist := maxf(14.0, 22.0 - float(_kills) * 2.5)
 	var best := -1
-	var best_d := -1.0 if want_far else 1.0e12
-	var queue: Array[int] = [here]
-	var dist := {here: 0}
-	var qi := 0
-	while qi < queue.size():
-		var cur: int = queue[qi]
-		qi += 1
-		var hops := int(dist[cur])
-		if hops > 0 and hops <= max_hops and cur != _exit_i and str(_rects[cur].kind) != "exit":
-			var d := _center(cur).distance_squared_to(_player.global_position)
-			var better := d > best_d if want_far else d < best_d
-			if better:
-				best_d = d
-				best = cur
-		if hops >= max_hops:
-			continue
-		for n in _rects[cur].get("links", []):
-			var j := int(n)
-			if dist.has(j) or j == _exit_i or str(_rects[j].kind) == "exit":
-				continue
-			dist[j] = hops + 1
-			queue.append(j)
-	if best >= 0:
-		return best
+	var best_d := 1.0e12
+	var farthest := -1
+	var far_d := -1.0
 	for i in _rects.size():
-		if i != here and i != _exit_i and str(_rects[i].kind) != "exit":
-			return i
-	return here
+		if i == here or i == _exit_i or str(_rects[i].kind) == "exit":
+			continue
+		var away := _center(i).distance_to(_player.global_position)
+		if away > far_d:
+			far_d = away
+			farthest = i
+		if away + 0.01 < min_dist:
+			continue
+		if away < best_d:
+			best_d = away
+			best = i
+	return best if best >= 0 else (farthest if farthest >= 0 else here)
 
 
 func _tick_darts(delta: float) -> void:

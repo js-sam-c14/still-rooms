@@ -623,7 +623,7 @@ func _build_title() -> void:
 	quit.pressed.connect(_quit)
 	box.add_child(quit)
 	var keys := Label.new()
-	keys.text = "WASD   Shift run   F light   RMB aim   Hold E on a lock\nPistol on the desk. Rounds on the furniture. Three keys, three locks, then the green EXIT.\nDropping it makes the next one faster, and it starts closer."
+	keys.text = "WASD   Shift run   F light   RMB aim   Hold E on a lock\nPistol on the desk. Rounds on the furniture. Three keys, three locks, then the green EXIT.\nDropping it makes the next one a little faster, and it starts a little closer."
 	keys.add_theme_color_override("font_color", Color("9a9488"))
 	keys.add_theme_font_size_override("font_size", 13)
 	box.add_child(keys)
@@ -663,7 +663,7 @@ func _build_pause() -> void:
 	label.add_theme_color_override("font_color", Color("f2efe8"))
 	box.add_child(label)
 	var hint := Label.new()
-	hint.text = "Each time you drop it, the next one is faster and starts closer."
+	hint.text = "Each time you drop it, the next one is a little faster and starts a little closer."
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.custom_minimum_size = Vector2(280, 0)

@@ -10,16 +10,19 @@ var _drip: AudioStreamPlayer3D
 var _knock: AudioStreamPlayer3D
 var _hum: AudioStreamPlayer
 var _music: AudioStreamPlayer
+var _pulse: AudioStreamPlayer
 var _steps: AudioStream
 var _scream: AudioStream
 var _started := false
 var _powered := true
 var _drip_in := 1.6
 var _thump_in := 3.4
-var _heart := 0.9
 var _threat := 0.0
 var _close := 0.0
 var _anger := 0.0
+var _heart_target := 0.0
+var _heart_level := 0.0
+var _heart_fresh := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -46,6 +49,14 @@ func _ready() -> void:
 	_music.stream = _loop(_music_bed(12.0), RATE)
 	_music.volume_db = -20.0
 	add_child(_music)
+	_pulse = AudioStreamPlayer.new()
+	var beat := load("res://assets/heartbeat.wav")
+	if beat is AudioStreamWAV:
+		beat.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	_pulse.stream = beat
+	_pulse.volume_db = -22.0
+	_pulse.pitch_scale = 0.92
+	add_child(_pulse)
 	_steps = load("res://assets/footsteps.wav")
 	_scream = load("res://assets/scream.wav")
 	_drip = AudioStreamPlayer3D.new()
@@ -68,6 +79,7 @@ func start() -> void:
 	_room.play()
 	_hum.play()
 	_music.play()
+	_pulse.play()
 
 
 func _process(delta: float) -> void:
@@ -87,12 +99,14 @@ func _process(delta: float) -> void:
 		_room.volume_db = lerpf(-30.0, -12.0, _close)
 	if _music:
 		_music.volume_db = lerpf(-22.0, -8.0, _close)
-	if _threat > 0.08:
-		var rate := lerpf(1.15, 3.4, _threat)
-		_heart -= delta * rate
-		if _heart <= 0.0:
-			_play(_tone(58.0 - _anger * 16.0, 42.0, 0.09, lerpf(0.08, 0.22, _threat) * (1.0 + _anger)))
-			_heart = lerpf(0.92, 0.28, _threat) * (1.0 - _anger * 0.25)
+	if _heart_fresh > 0.0:
+		_heart_fresh = maxf(_heart_fresh - delta, 0.0)
+	else:
+		_heart_target = move_toward(_heart_target, 0.0, delta * 0.45)
+	_heart_level = lerpf(_heart_level, _heart_target, 1.0 - exp(-1.6 * delta))
+	if _pulse:
+		_pulse.volume_db = lerpf(-22.0, -8.0, _heart_level)
+		_pulse.pitch_scale = lerpf(0.92, 1.42, _heart_level)
 	if _hum and _powered:
 		_hum.volume_db = -17.5 + sin(Time.get_ticks_msec() * 0.003) * 1.4
 	if not _powered:
@@ -214,6 +228,8 @@ func set_anger(amount: float) -> void:
 func threat(dist: float) -> void:
 	var near := clampf(1.0 - maxf(dist - 1.2, 0.0) / 12.0, 0.0, 1.0)
 	_close = maxf(_close, near)
+	_heart_target = clampf(1.0 - maxf(dist - 2.5, 0.0) / 16.0, 0.0, 1.0)
+	_heart_fresh = 0.3
 	if dist > 14.0:
 		return
 	_threat = maxf(_threat, near)

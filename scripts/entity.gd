@@ -114,10 +114,10 @@ func setup(who: Node3D, world: Node, is_fast: bool = false, kills: int = 0) -> v
 	_head.add_child(_jaw)
 	_add_tube(_jaw, 0.08, 0.042, 0.018, Vector3(0.005, -0.015, -0.03), skin, PI * 0.55, 0.2, 0.0)
 	_part(_jaw, Vector3(0.06, 0.008, 0.016), Vector3(0.0, -0.02, -0.07), deep)
-	speed = minf(1.72 + float(kills) * 0.22, 2.7)
+	speed = minf(1.68 + float(kills) * 0.07, 2.05)
 	if fast:
 		speed += 0.14
-	_reach = 1.15 + minf(float(kills) * 0.07, 0.24)
+	_reach = 1.12 + minf(float(kills) * 0.02, 0.08)
 	_kills = kills
 	_rage = clampf(float(kills) / 3.0, 0.0, 1.0)
 	_eye_light = OmniLight3D.new()
