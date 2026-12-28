@@ -855,7 +855,6 @@ func _bind_inputs() -> void:
 	_key("reload", KEY_R)
 	_key("pause", KEY_ESCAPE)
 	_key("light", KEY_F)
-	_key("debug", KEY_SLASH)
 	_mouse("fire", MOUSE_BUTTON_LEFT)
 	_mouse("aim", MOUSE_BUTTON_RIGHT)
 

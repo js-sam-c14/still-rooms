@@ -1018,64 +1018,6 @@ func _portal(i: int, j: int) -> Vector3:
 	return (_center(i) + _center(j)) * 0.5
 
 
-func map_rects() -> Array:
-	var out: Array = []
-	for room in _rects:
-		out.append({
-			"min_x": float(room.min_x),
-			"max_x": float(room.max_x),
-			"min_z": float(room.min_z),
-			"max_z": float(room.max_z),
-			"kind": str(room.kind),
-		})
-	return out
-
-
-func debug_layout() -> Dictionary:
-	var rooms: Array = []
-	var min_x := 1.0e9
-	var max_x := -1.0e9
-	var min_z := 1.0e9
-	var max_z := -1.0e9
-	for i in _rects.size():
-		var room: Dictionary = _rects[i]
-		var a := float(room.min_x)
-		var b := float(room.max_x)
-		var c := float(room.min_z)
-		var d := float(room.max_z)
-		min_x = minf(min_x, a)
-		max_x = maxf(max_x, b)
-		min_z = minf(min_z, c)
-		max_z = maxf(max_z, d)
-		rooms.append({
-			"min_x": a, "max_x": b, "min_z": c, "max_z": d,
-			"exit": i == _exit_i,
-		})
-	var who := Vector3.ZERO
-	if _player:
-		who = _player.global_position
-	return {
-		"rooms": rooms,
-		"min_x": min_x, "max_x": max_x, "min_z": min_z, "max_z": max_z,
-		"player": who,
-	}
-
-
-func map_threat() -> Vector3:
-	if _entity and is_instance_valid(_entity):
-		return (_entity as Node3D).global_position
-	return Vector3(99999.0, 0.0, 99999.0)
-
-
-func map_keys() -> Array:
-	var out: Array = []
-	for mark in _key_marks:
-		var node: Object = mark.get("node")
-		if node is Node3D and (node as Node3D).visible:
-			out.append(mark.get("at"))
-	return out
-
-
 func _room_at(pos: Vector3) -> int:
 	for i in _rects.size():
 		var room: Dictionary = _rects[i]
