@@ -743,6 +743,7 @@ func _enter() -> void:
 	_playing = true
 	_player.active = true
 	_title.visible = false
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	var audio := get_node("Audio")
 	audio.add_to_group("audio")
