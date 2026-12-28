@@ -27,6 +27,7 @@ const NOTE_TEXT := "The lights stay on if someone is still walking. You have bee
 
 var look_scale := 1.0
 var invert_look := false
+var active := false
 var yaw := 0.0
 var pitch := 0.0
 var crouching := false
