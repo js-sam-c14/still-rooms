@@ -27,12 +27,13 @@ var _was_frozen := false
 var _step_sign := 0.0
 var _stuck := 0.0
 var _bias := 0.0
+var _reach := 1.15
 var _flee_t := 0.0
 var _fled := false
 const EYE_Y := 2.32
 
 
-func setup(who: Node3D, world: Node, is_fast: bool = false) -> void:
+func setup(who: Node3D, world: Node, is_fast: bool = false, kills: int = 0) -> void:
 	fast = is_fast
 	_player = who
 	_world = world
@@ -110,8 +111,10 @@ func setup(who: Node3D, world: Node, is_fast: bool = false) -> void:
 	_head.add_child(_jaw)
 	_add_tube(_jaw, 0.08, 0.042, 0.018, Vector3(0.005, -0.015, -0.03), skin, PI * 0.55, 0.2, 0.0)
 	_part(_jaw, Vector3(0.06, 0.008, 0.016), Vector3(0.0, -0.02, -0.07), deep)
+	speed = minf(1.72 + float(kills) * 0.22, 2.7)
 	if fast:
-		speed = 1.9
+		speed += 0.14
+	_reach = 1.15 + minf(float(kills) * 0.07, 0.24)
 
 
 func _physics_process(delta: float) -> void:
@@ -138,7 +141,7 @@ func _physics_process(delta: float) -> void:
 		if audio and audio.has_method("freeze_hiss"):
 			audio.call("freeze_hiss")
 	_was_frozen = _frozen
-	if dist < 1.2 and not _frozen and _clear_to_player():
+	if dist < _reach and not _frozen and _clear_to_player():
 		_catch()
 		return
 	var dir: Vector3 = to / maxf(to.length(), 0.001)

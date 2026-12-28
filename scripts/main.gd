@@ -539,9 +539,9 @@ func _build_title() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER_LEFT)
 	panel.offset_left = 48
-	panel.offset_top = -190
-	panel.offset_right = 480
-	panel.offset_bottom = 210
+	panel.offset_top = -210
+	panel.offset_right = 500
+	panel.offset_bottom = 250
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.05, 0.055, 0.9)
 	style.border_color = Color(0.45, 0.42, 0.36)
@@ -578,7 +578,7 @@ func _build_title() -> void:
 	quit.pressed.connect(_quit)
 	box.add_child(quit)
 	var keys := Label.new()
-	keys.text = "WASD   Shift run   F light   RMB aim   Hold E on a lock\nPistol and rounds are on the desk. Three keys, three locks, then the green EXIT."
+	keys.text = "WASD   Shift run   F light   RMB aim   Hold E on a lock\nPistol on the desk. Rounds on the furniture. Three keys, three locks, then the green EXIT.\nDropping it makes the next one faster, and it starts closer."
 	keys.add_theme_color_override("font_color", Color("9a9488"))
 	keys.add_theme_font_size_override("font_size", 13)
 	box.add_child(keys)
@@ -596,10 +596,10 @@ func _build_pause() -> void:
 	_pause.add_child(dim)
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_CENTER)
-	panel.offset_left = -150
-	panel.offset_top = -150
-	panel.offset_right = 150
-	panel.offset_bottom = 170
+	panel.offset_left = -180
+	panel.offset_top = -180
+	panel.offset_right = 180
+	panel.offset_bottom = 210
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.05, 0.05, 0.055, 0.92)
 	style.border_color = Color(0.45, 0.42, 0.36)
@@ -617,6 +617,14 @@ func _build_pause() -> void:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.add_theme_color_override("font_color", Color("f2efe8"))
 	box.add_child(label)
+	var hint := Label.new()
+	hint.text = "Each time you drop it, the next one is faster and starts closer."
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.custom_minimum_size = Vector2(280, 0)
+	hint.add_theme_font_size_override("font_size", 12)
+	hint.add_theme_color_override("font_color", Color("9a9488"))
+	box.add_child(hint)
 	box.add_child(_menu_button("Resume", func() -> void: _set_paused(false)))
 	box.add_child(_menu_button("Settings", func() -> void:
 		_pause_main.visible = false

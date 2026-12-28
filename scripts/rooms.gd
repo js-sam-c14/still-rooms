@@ -42,6 +42,8 @@ var _exit_i := 0
 var _exit_plan: Dictionary = {}
 var _exit_area: Area3D
 var _key_room := 1
+var _kills := 0
+var _surfaces: Array[Vector3] = []
 var _clock_hand: Node3D
 var _tick_in := 0.8
 var _dart: Node3D
@@ -89,6 +91,7 @@ func build() -> Vector3:
 	_finish_exit()
 	_place_keys()
 	_dress()
+	_scatter_ammo()
 	var start := _center(0)
 	var desk_at := start + Vector3(0.15, 0.0, -1.45)
 	crate = _desk(desk_at)
@@ -168,6 +171,7 @@ func on_caught() -> void:
 
 
 func entity_killed() -> void:
+	_kills += 1
 	_leaving = true
 	_end_dark(true)
 
@@ -176,7 +180,7 @@ func entity_departed() -> void:
 	_entity = null
 	_leaving = false
 	if not won and not dead_run:
-		_blackout_in = 12.0
+		_blackout_in = maxf(7.0, 12.0 - float(_kills) * 1.5)
 
 
 func _process(delta: float) -> void:
@@ -825,7 +829,7 @@ func _spawn_eyes(at: Vector3) -> void:
 	body.set_script(load("res://scripts/entity.gd"))
 	add_child(body)
 	body.global_position = pos
-	body.setup(_player, self, quick)
+	body.setup(_player, self, quick, _kills)
 	_entity = body
 
 
@@ -1183,7 +1187,7 @@ func _dress() -> void:
 		var kind := str(room.kind)
 		var c := _center(i)
 		if kind == "start":
-			_place_note(c + Vector3(-2.2, 0.0, 1.2), "Three key rooms. Each holds one brass key. Hold each lock until it turns. The pistol and a few rounds are on the desk.")
+			_place_note(c + Vector3(-2.2, 0.0, 1.2), "Three key rooms. Each holds one brass key. Hold each lock until it turns. The pistol is on the desk. More rounds are on the furniture.")
 			_shelf(_wall_spot(room, 0.9), _inward_of(room, _wall_spot(room, 0.9)))
 			continue
 		if kind == "hall":
@@ -1229,17 +1233,23 @@ func _furnish(kind: String, at: Vector3, room: Dictionary) -> void:
 	if kind == "chair":
 		_chair(at)
 	elif kind == "table":
-		_side_table(at)
+		var top := _side_table(at)
+		_surfaces.append(Vector3(at.x, top, at.z))
 	elif kind == "shelf":
-		_shelf(at, _inward_of(room, at))
+		var face := _inward_of(room, at)
+		_shelf(at, face)
+		_surfaces.append(Vector3(at.x, 0.97, at.z) + (-face) * 0.15)
 	elif kind == "crate":
 		_crate(at)
+		_surfaces.append(at + Vector3(0.0, 0.56, 0.0))
 	elif kind == "cabinet":
 		_cabinet(at)
+		_surfaces.append(at + Vector3(0.0, 1.08, 0.0))
 	elif kind == "stool":
 		_stool(at)
 	else:
 		_bench(at)
+		_surfaces.append(at + Vector3(0.0, 0.49, 0.0))
 
 
 func _inward_of(room: Dictionary, at: Vector3) -> Vector3:
@@ -1278,10 +1288,12 @@ func _hall_clutter(room: Dictionary) -> void:
 		if _clear_of_doors(at, 1.5) and not _near_busy(at, 1.4) and _rng.randf() < 0.7:
 			if _rng.randf() < 0.45:
 				_crate(at)
+				_surfaces.append(at + Vector3(0.0, 0.56, 0.0))
 			elif _rng.randf() < 0.5:
 				_stool(at)
 			else:
 				_bench(at)
+				_surfaces.append(at + Vector3(0.0, 0.49, 0.0))
 			_busy.append(at)
 		along += _rng.randf_range(3.2, 5.4)
 
@@ -1435,6 +1447,21 @@ func _side_table(at: Vector3) -> float:
 	_slab(at + Vector3(0.0, 0.52, 0.0), Vector3(0.52, 0.1, 0.36), _mat(Color(0.32, 0.2, 0.12), 0.75, 0.05), false)
 	_slab(at + Vector3(0.0, 0.52, 0.16), Vector3(0.06, 0.02, 0.02), _mat(Color(0.55, 0.48, 0.32), 0.4, 0.6), false)
 	return at.y + 0.743
+
+
+func _scatter_ammo() -> void:
+	if _surfaces.is_empty():
+		return
+	_surfaces.shuffle()
+	var count := mini(7, _surfaces.size())
+	if _surfaces.size() > 4:
+		count = mini(6, int(float(_surfaces.size()) * 0.55))
+		count = maxi(count, 4)
+	for i in count:
+		var spot: Vector3 = _surfaces[i]
+		spot.x += _rng.randf_range(-0.05, 0.05)
+		spot.z += _rng.randf_range(-0.04, 0.04)
+		_place_ammo(spot)
 
 
 func _place_ammo(surface: Vector3) -> void:
@@ -1808,8 +1835,14 @@ func _segment_closest(a: Vector3, b: Vector3, p: Vector3) -> Vector3:
 
 
 func _lair_room(here: int) -> int:
+	var max_hops := 3
+	if _kills >= 2:
+		max_hops = 1
+	elif _kills == 1:
+		max_hops = 2
+	var want_far := _kills <= 0
 	var best := -1
-	var best_d := -1.0
+	var best_d := -1.0 if want_far else 1.0e12
 	var queue: Array[int] = [here]
 	var dist := {here: 0}
 	var qi := 0
@@ -1817,12 +1850,13 @@ func _lair_room(here: int) -> int:
 		var cur: int = queue[qi]
 		qi += 1
 		var hops := int(dist[cur])
-		if hops > 0 and hops <= 3 and cur != _exit_i and str(_rects[cur].kind) != "exit":
+		if hops > 0 and hops <= max_hops and cur != _exit_i and str(_rects[cur].kind) != "exit":
 			var d := _center(cur).distance_squared_to(_player.global_position)
-			if d > best_d:
+			var better := d > best_d if want_far else d < best_d
+			if better:
 				best_d = d
 				best = cur
-		if hops >= 3:
+		if hops >= max_hops:
 			continue
 		for n in _rects[cur].get("links", []):
 			var j := int(n)

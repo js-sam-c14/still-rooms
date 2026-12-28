@@ -503,7 +503,9 @@ func _interact_area() -> Area3D:
 			var allowed := false
 			if kind == "door" and blocker == door_body:
 				allowed = true
-			if (kind == "gun" or kind == "ammo") and blocker == crate_body:
+			if kind == "gun" and blocker == crate_body:
+				allowed = true
+			if kind == "ammo" and blocker is Node3D and (blocker as Node3D).global_position.distance_to(area.global_position) < 1.35:
 				allowed = true
 			if not allowed:
 				return null
