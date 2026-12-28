@@ -88,6 +88,7 @@ var _flash: Node3D
 var _flash_light: OmniLight3D
 var _muzzle: Marker3D
 var _torch: SpotLight3D
+var _motes: Array[MeshInstance3D] = []
 var _flash_t := 0.0
 var _audio: Node
 var _prompt := ""
@@ -132,6 +133,7 @@ func _ready() -> void:
 	_torch.shadow_enabled = false
 	_torch.position = Vector3(0.04, -0.04, -0.22)
 	_cam.add_child(_torch)
+	_add_motes()
 	_audio = get_tree().get_first_node_in_group("audio")
 	_bind_inputs()
 	_safe = global_position
@@ -292,7 +294,13 @@ func _physics_process(delta: float) -> void:
 	if reload > 0.0:
 		reload_dip = sin((1.0 - reload / RELOAD_TIME) * PI) * 0.08
 	_cam.fov = lerpf(78.0, 50.0, aim_blend) + kick_fov
-	_cam.position = Vector3(bob_x * (1.0 - aim_blend * 0.65), eye + bob_y * (1.0 - aim_blend * 0.5) + breath_y - land, -recoil_z * 0.35)
+	_cam.position = Vector3(bob_x * (1.0 - aim_blend * 0.65), eye + bob_y * (1.0 - aim_blend * 0.5) + breath_y - land, -recoil_z * 0.35) + _fear_offset()
+	for mote in _motes:
+		mote.visible = light_on
+		var base: Vector3 = mote.get_meta("base")
+		var phase: float = mote.get_meta("phase")
+		var t := Time.get_ticks_msec() * 0.001
+		mote.position = base + Vector3(sin(t + phase) * 0.05, cos(t * 0.7 + phase) * 0.04, sin(t * 0.35 + phase) * 0.08)
 	_cam.rotation = Vector3(-(pitch + recoil_pitch), recoil_yaw, recoil_roll - sway_x * 0.25)
 	if gun_owned:
 		_view.visible = true
@@ -391,6 +399,44 @@ func _can_stand() -> bool:
 
 func _eye_origin() -> Vector3:
 	return _cam.global_position
+
+
+func _fear_offset() -> Vector3:
+	if level == null or not is_instance_valid(level):
+		return Vector3.ZERO
+	var ent = level.get("_entity")
+	if ent == null or not is_instance_valid(ent) or not (ent is Node3D):
+		return Vector3.ZERO
+	var d := global_position.distance_to((ent as Node3D).global_position)
+	if d > 9.0:
+		return Vector3.ZERO
+	var rage := float(ent.get("_rage"))
+	var amp := (1.0 - d / 9.0) * (0.006 + rage * 0.014)
+	var t := Time.get_ticks_msec() * 0.02
+	return Vector3(sin(t * 1.7) * amp, cos(t * 2.3) * amp * 0.65, 0.0)
+
+
+func _add_motes() -> void:
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.albedo_color = Color(1.0, 0.95, 0.82, 0.28)
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	for i in 14:
+		var mi := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = randf_range(0.003, 0.007)
+		sphere.height = sphere.radius * 2.0
+		mi.mesh = sphere
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var base := Vector3(randf_range(-0.4, 0.4), randf_range(-0.28, 0.28), randf_range(-2.6, -0.4))
+		mi.position = base
+		mi.set_meta("base", base)
+		mi.set_meta("phase", randf() * TAU)
+		mi.visible = false
+		_cam.add_child(mi)
+		_motes.append(mi)
 
 
 func _look_dir() -> Vector3:

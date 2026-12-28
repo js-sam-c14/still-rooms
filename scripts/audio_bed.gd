@@ -19,6 +19,7 @@ var _thump_in := 3.4
 var _heart := 0.9
 var _threat := 0.0
 var _close := 0.0
+var _anger := 0.0
 var _rng := RandomNumberGenerator.new()
 
 
@@ -90,8 +91,8 @@ func _process(delta: float) -> void:
 		var rate := lerpf(1.15, 3.4, _threat)
 		_heart -= delta * rate
 		if _heart <= 0.0:
-			_play(_tone(58.0, 42.0, 0.09, lerpf(0.08, 0.2, _threat)))
-			_heart = lerpf(0.92, 0.32, _threat)
+			_play(_tone(58.0 - _anger * 16.0, 42.0, 0.09, lerpf(0.08, 0.22, _threat) * (1.0 + _anger)))
+			_heart = lerpf(0.92, 0.28, _threat) * (1.0 - _anger * 0.25)
 	if _hum and _powered:
 		_hum.volume_db = -17.5 + sin(Time.get_ticks_msec() * 0.003) * 1.4
 	if not _powered:
@@ -206,6 +207,10 @@ func sting() -> void:
 	shock()
 
 
+func set_anger(amount: float) -> void:
+	_anger = clampf(amount, 0.0, 1.0)
+
+
 func threat(dist: float) -> void:
 	var near := clampf(1.0 - maxf(dist - 1.2, 0.0) / 12.0, 0.0, 1.0)
 	_close = maxf(_close, near)
@@ -217,13 +222,28 @@ func threat(dist: float) -> void:
 func monster_step(at: Vector3, heavy: bool) -> void:
 	if _steps == null:
 		return
+	var weight := _anger
+	if heavy:
+		weight = maxf(weight, 0.72)
 	_knock.global_position = at
 	_knock.stream = _steps
-	_knock.volume_db = 4.0 if heavy else 0.0
-	_knock.pitch_scale = _rng.randf_range(0.74, 0.86) if heavy else _rng.randf_range(0.82, 0.94)
-	_knock.max_distance = 22.0
-	_knock.unit_size = 3.2
+	if weight > 0.05:
+		_knock.volume_db = lerpf(1.5, 8.0, weight)
+		var low := lerpf(0.78, 0.6, weight)
+		var high := lerpf(0.9, 0.7, weight)
+		_knock.pitch_scale = _rng.randf_range(low, high)
+	else:
+		_knock.volume_db = 0.0
+		_knock.pitch_scale = _rng.randf_range(0.82, 0.94)
+	_knock.max_distance = 22.0 + weight * 8.0
+	_knock.unit_size = 3.2 + weight * 1.4
 	_knock.play()
+
+
+func return_sting() -> void:
+	_play(_tone(42.0, 24.0, 0.85, 0.24))
+	_play(_burst(0.2, 0.4, 160.0, false))
+	_play(_tone(90.0, 40.0, 0.18, 0.08))
 
 
 func dart_by(at: Vector3) -> void:

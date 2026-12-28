@@ -22,6 +22,9 @@ var _hold_fill: ColorRect
 var _objective: Label
 var _note_label: Label
 var _hurt: ColorRect
+var _vhs_mat: ShaderMaterial
+var _banner: Label
+var _fear: ColorRect
 var _win: CanvasLayer
 var _death: CanvasLayer
 var _rooms: Node
@@ -49,6 +52,8 @@ func _ready() -> void:
 		rooms.connect("escaped", _on_escaped)
 	if rooms.has_signal("jolted"):
 		rooms.connect("jolted", _on_jolted)
+	if rooms.has_signal("startled"):
+		rooms.connect("startled", _on_startled)
 	if rooms.has_signal("died"):
 		rooms.connect("died", _on_died)
 	rooms.process_mode = Node.PROCESS_MODE_PAUSABLE
@@ -96,6 +101,23 @@ func _process(delta: float) -> void:
 		_batt_fill.color = Color(0.96, 0.9, 0.68) if _player.light_on else Color(0.42, 0.38, 0.28)
 	if _rooms and _objective:
 		_objective.text = str(_rooms.objective)
+	if _banner and _rooms:
+		var left: float = _rooms.banner_t
+		_banner.visible = left > 0.05 and str(_rooms.banner) != ""
+		_banner.text = str(_rooms.banner)
+		_banner.modulate.a = clampf(left / 1.2, 0.0, 1.0)
+	var near := 0.0
+	var rage := 0.0
+	var audio := get_node_or_null("Audio")
+	if audio:
+		near = float(audio.get("_close"))
+	if _rooms and not _rooms._dark.is_empty():
+		rage = clampf(float(_rooms._kills) / 3.0, 0.0, 1.0)
+	if _vhs_mat:
+		_vhs_mat.set_shader_parameter("threat", near)
+		_vhs_mat.set_shader_parameter("rage", rage)
+	if _fear:
+		_fear.modulate.a = clampf(near * 0.5 + rage * 0.18, 0.0, 0.62)
 
 
 func _build_environment() -> void:
@@ -445,6 +467,7 @@ func _build_hud() -> void:
 	var shader_mat := ShaderMaterial.new()
 	shader_mat.shader = load("res://shaders/vhs.gdshader")
 	vhs.material = shader_mat
+	_vhs_mat = shader_mat
 	vhs_layer.add_child(vhs)
 	_stam_fill = _meter(root, 118.0, "SPRINT", Color(0.86, 0.78, 0.55), 240.0, 16.0, 18)
 	_batt_fill = _meter(root, 58.0, "LIGHT", Color(0.42, 0.38, 0.28), 120.0, 6.0, 11)
@@ -465,6 +488,25 @@ func _build_hud() -> void:
 	_hurt.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hurt.modulate.a = 0.0
 	root.add_child(_hurt)
+	_fear = ColorRect.new()
+	_fear.color = Color(0.45, 0.02, 0.02, 1.0)
+	_fear.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fear.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_fear.modulate.a = 0.0
+	root.add_child(_fear)
+	_banner = Label.new()
+	_banner.visible = false
+	_banner.text = ""
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_banner.offset_left = -280
+	_banner.offset_top = 54
+	_banner.offset_right = 280
+	_banner.offset_bottom = 92
+	_banner.add_theme_font_size_override("font_size", 20)
+	_banner.add_theme_color_override("font_color", Color(0.95, 0.55, 0.42))
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(_banner)
 	root.add_child(_objective)
 
 
@@ -685,6 +727,11 @@ func _on_note(open: bool) -> void:
 	_note.visible = open
 	if open and _note_label and _player:
 		_note_label.text = str(_player.reading) + "\n\nE"
+
+
+func _on_startled() -> void:
+	if _hit:
+		_hit.modulate.a = 0.85
 
 
 func _on_jolted() -> void:

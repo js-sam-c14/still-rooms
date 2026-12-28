@@ -13,6 +13,8 @@ signal startled
 var crate: StaticBody3D
 var gun_point := Vector3.ZERO
 var objective := "Find the key rooms (0/3)"
+var banner := ""
+var banner_t := 0.0
 var won := false
 var dead_run := false
 var locks_open := 0
@@ -203,6 +205,10 @@ func entity_departed() -> void:
 
 
 func _process(delta: float) -> void:
+	if banner_t > 0.0:
+		banner_t = maxf(banner_t - delta, 0.0)
+		if banner_t <= 0.0:
+			banner = ""
 	if _clock_hand:
 		_clock_hand.rotation.z -= delta * TAU / 60.0
 		_tick_in -= delta
@@ -821,6 +827,13 @@ func _begin_dark() -> void:
 	_arm_flashlight()
 	objective = "Lights out. Keep the beam on it."
 	var audio := get_tree().get_first_node_in_group("audio")
+	if audio and audio.has_method("set_anger"):
+		audio.call("set_anger", clampf(float(_kills) / 3.0, 0.0, 1.0))
+	if _kills > 0:
+		banner = "It came back faster. And closer."
+		banner_t = 4.6
+		if audio and audio.has_method("return_sting"):
+			audio.call("return_sting")
 	if audio and audio.has_method("cut"):
 		audio.call("cut")
 	startled.emit()
@@ -859,6 +872,9 @@ func _end_dark(restore: bool) -> void:
 		for i in _rects.size():
 			_set_room(i, true)
 		_power(true)
+		var audio := get_tree().get_first_node_in_group("audio")
+		if audio and audio.has_method("set_anger"):
+			audio.call("set_anger", 0.0)
 		if _player and not won:
 			var held = _player.get("keys")
 			note_keys(int(held) if held != null else 0)

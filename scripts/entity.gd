@@ -28,6 +28,9 @@ var _step_sign := 0.0
 var _stuck := 0.0
 var _bias := 0.0
 var _reach := 1.15
+var _kills := 0
+var _rage := 0.0
+var _eye_light: OmniLight3D
 var _flee_t := 0.0
 var _fled := false
 const EYE_Y := 2.32
@@ -115,6 +118,15 @@ func setup(who: Node3D, world: Node, is_fast: bool = false, kills: int = 0) -> v
 	if fast:
 		speed += 0.14
 	_reach = 1.15 + minf(float(kills) * 0.07, 0.24)
+	_kills = kills
+	_rage = clampf(float(kills) / 3.0, 0.0, 1.0)
+	_eye_light = OmniLight3D.new()
+	_eye_light.light_color = Color(1.0, 0.86, 0.45)
+	_eye_light.omni_range = 3.4
+	_eye_light.omni_attenuation = 1.2
+	_eye_light.shadow_enabled = false
+	_eye_light.light_energy = 0.2 + _rage * 2.2
+	_head.add_child(_eye_light)
 
 
 func _physics_process(delta: float) -> void:
@@ -241,11 +253,17 @@ func _finish_flee() -> void:
 
 func _pulse_eyes(hot: bool) -> void:
 	var pulse := 0.7 + sin(Time.get_ticks_msec() * (0.02 if _frozen else 0.01)) * 0.3
+	var boost := 1.0 + _rage * 2.6
+	var glow := Color(1.0, lerpf(0.86, 0.5, _rage), lerpf(0.45, 0.22, _rage))
 	for eye in _eyes:
 		var mat := eye.material_override as StandardMaterial3D
 		if mat:
-			mat.emission_energy_multiplier = (8.0 if _frozen or hot else 3.4) + pulse * 2.4
-		eye.scale = Vector3.ONE * (1.35 if _frozen else 1.0)
+			mat.emission = glow
+			mat.emission_energy_multiplier = ((8.0 if _frozen or hot else 3.4) + pulse * 2.4) * boost
+		eye.scale = Vector3.ONE * ((1.35 if _frozen else 1.0) + _rage * 0.45)
+	if _eye_light:
+		_eye_light.light_color = glow
+		_eye_light.light_energy = (0.25 + _rage * 2.6) * (1.5 if _frozen or hot else 1.0)
 
 
 func _scare_pose(delta: float) -> void:
@@ -326,7 +344,7 @@ func _animate(delta: float, dist: float) -> void:
 			_step_sign = sign
 			var audio := get_tree().get_first_node_in_group("audio")
 			if audio and audio.has_method("monster_step"):
-				audio.call("monster_step", global_position, fleeing)
+				audio.call("monster_step", global_position, fleeing or _kills > 0)
 		var leg := 0.7 if fleeing else 0.5
 		_lleg.rotation.x = swing * leg
 		_rleg.rotation.x = -swing * leg
