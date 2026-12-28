@@ -142,28 +142,38 @@ func _prepare_ui() -> void:
 	var theme := Theme.new()
 	theme.default_font = body
 	theme.default_font_size = 16
-	var edge := Color(0.03, 0.02, 0.015, 0.8)
+	var edge := Color(0.03, 0.02, 0.015, 0.55)
 	theme.set_color("font_outline_color", "Label", edge)
-	theme.set_constant("outline_size", "Label", 4)
+	theme.set_constant("outline_size", "Label", 1)
+	theme.set_color("font_shadow_color", "Label", Color(1.0, 0.8, 0.36, 0.16))
+	theme.set_constant("shadow_offset_x", "Label", 0)
+	theme.set_constant("shadow_offset_y", "Label", 0)
+	theme.set_constant("shadow_outline_size", "Label", 2)
 	theme.set_color("font_color", "Button", Color("f3efe6"))
 	theme.set_color("font_hover_color", "Button", Color("fff8ea"))
-	theme.set_color("font_outline_color", "Button", edge)
-	theme.set_constant("outline_size", "Button", 3)
+	theme.set_constant("outline_size", "Button", 0)
 	theme.set_color("font_color", "CheckBox", Color("e7e2d8"))
 	theme.set_color("font_hover_color", "CheckBox", Color("fff8ea"))
 	_theme = theme
 
 
-func _glow(label: Label, fill: Color, glow: Color, size: int, spread: int) -> void:
+func _glow(label: Label, fill: Color, _tone: Color, size: int, _spread: int) -> void:
 	label.add_theme_font_override("font", _font_display)
 	label.add_theme_font_size_override("font_size", size)
-	label.add_theme_color_override("font_color", fill)
-	label.add_theme_color_override("font_outline_color", glow)
-	label.add_theme_constant_override("outline_size", spread)
-	label.add_theme_color_override("font_shadow_color", Color(glow.r, glow.g, glow.b, 0.55))
 	label.add_theme_constant_override("shadow_offset_x", 0)
 	label.add_theme_constant_override("shadow_offset_y", 0)
-	label.add_theme_constant_override("shadow_outline_size", spread + 6)
+	if fill.a < 0.05:
+		label.add_theme_color_override("font_color", Color(0, 0, 0, 0))
+		label.add_theme_color_override("font_outline_color", Color(1.0, 0.84, 0.42, 0.14))
+		label.add_theme_constant_override("outline_size", 2)
+		label.add_theme_color_override("font_shadow_color", Color(1.0, 0.78, 0.32, 0.08))
+		label.add_theme_constant_override("shadow_outline_size", 5)
+		return
+	label.add_theme_color_override("font_color", fill)
+	label.add_theme_color_override("font_outline_color", Color(0.05, 0.04, 0.02, 0.4))
+	label.add_theme_constant_override("outline_size", 1)
+	label.add_theme_color_override("font_shadow_color", Color(1.0, 0.8, 0.36, 0.2))
+	label.add_theme_constant_override("shadow_outline_size", 3)
 
 
 func _build_environment() -> void:
