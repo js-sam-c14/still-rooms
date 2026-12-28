@@ -50,17 +50,12 @@ func _ready() -> void:
 	_music.volume_db = -20.0
 	add_child(_music)
 	_pulse = AudioStreamPlayer.new()
-	var beat := load("res://assets/heartbeat.wav")
-	if beat is AudioStreamWAV:
-		var copy := (beat as AudioStreamWAV).duplicate() as AudioStreamWAV
-		copy.loop_mode = AudioStreamWAV.LOOP_FORWARD
-		_pulse.stream = copy
-	else:
-		_pulse.stream = beat
-	_heart_bus()
-	_pulse.volume_db = 6.0
+	_pulse.stream = _heartbeat_file()
+	_pulse.bus = "Master"
+	_pulse.volume_db = 8.0
 	_pulse.pitch_scale = 1.0
 	add_child(_pulse)
+	_pulse.play()
 	_steps = load("res://assets/footsteps.wav")
 	_scream = load("res://assets/scream.wav")
 	_drip = AudioStreamPlayer3D.new()
@@ -74,15 +69,32 @@ func _ready() -> void:
 	add_child(_knock)
 
 
-func _heart_bus() -> void:
-	var idx := AudioServer.get_bus_index("Heart")
-	if idx < 0:
-		AudioServer.add_bus()
-		idx = AudioServer.bus_count - 1
-		AudioServer.set_bus_name(idx, "Heart")
-		AudioServer.set_bus_send(idx, "Master")
-	AudioServer.set_bus_volume_db(idx, 8.0)
-	_pulse.bus = "Heart"
+func _heartbeat_file() -> AudioStreamWAV:
+	var f := FileAccess.open("res://assets/heartbeat.wav", FileAccess.READ)
+	var bytes := f.get_buffer(f.get_length()) if f != null else PackedByteArray()
+	var rate := 44100
+	var channels := 1
+	var bits := 16
+	var pcm := PackedByteArray()
+	var idx := 12
+	while idx + 8 <= bytes.size():
+		var id := bytes.slice(idx, idx + 4).get_string_from_ascii()
+		var size := bytes.decode_u32(idx + 4)
+		if id == "fmt " and idx + 8 + 16 <= bytes.size():
+			channels = bytes.decode_u16(idx + 10)
+			rate = bytes.decode_u32(idx + 12)
+			bits = bytes.decode_u16(idx + 22)
+		elif id == "data":
+			pcm = bytes.slice(idx + 8, mini(idx + 8 + size, bytes.size()))
+			break
+		idx += 8 + size + (size % 2)
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS if bits != 8 else AudioStreamWAV.FORMAT_8_BITS
+	stream.mix_rate = rate
+	stream.stereo = channels > 1
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.data = pcm
+	return stream
 
 
 func start() -> void:
@@ -122,8 +134,8 @@ func _process(delta: float) -> void:
 	if _pulse:
 		if not _pulse.playing:
 			_pulse.play()
-		_pulse.volume_db = lerpf(6.0, 14.0, _heart_level)
-		_pulse.pitch_scale = lerpf(1.0, 1.38, _heart_level)
+		_pulse.volume_db = lerpf(8.0, 16.0, _heart_level)
+		_pulse.pitch_scale = lerpf(1.0, 1.22, _heart_level)
 	if _hum and _powered:
 		_hum.volume_db = -17.5 + sin(Time.get_ticks_msec() * 0.003) * 1.4
 	if not _powered:
