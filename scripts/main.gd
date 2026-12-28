@@ -32,6 +32,8 @@ var _master := 0.85
 var _sens := 1.0
 var _auto_torch := true
 var _invert := false
+var _debug := false
+var _map: Control
 
 
 func _ready() -> void:
@@ -75,6 +77,7 @@ func _ready() -> void:
 	_build_hud()
 	_build_title()
 	_build_pause()
+	_build_debug_map()
 
 
 func _process(delta: float) -> void:
@@ -756,9 +759,52 @@ func _on_hit() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if event.is_action_pressed("debug"):
+		_toggle_debug()
+		get_viewport().set_input_as_handled()
+		return
 	if _playing and not _dead and event.is_action_pressed("pause"):
 		_set_paused(not _paused)
 		get_viewport().set_input_as_handled()
+
+
+func _toggle_debug() -> void:
+	if not _playing or _dead:
+		return
+	_debug = not _debug
+	if _map:
+		_map.visible = _debug
+	if _debug and _player:
+		_player.keys = 3
+		_player.has_key = true
+		if _rooms and _rooms.has_method("note_keys"):
+			_rooms.note_keys(3)
+
+
+func _build_debug_map() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 30
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.process_mode = Node.PROCESS_MODE_ALWAYS
+	layer.add_child(root)
+	var map := DebugMap.new()
+	map.rooms_node = _rooms
+	map.visible = false
+	map.process_mode = Node.PROCESS_MODE_ALWAYS
+	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	map.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	map.offset_left = -248
+	map.offset_top = 12
+	map.offset_right = -12
+	map.offset_bottom = 248
+	root.add_child(map)
+	_map = map
+
+
 func _on_died() -> void:
 	if _dead:
 		return
@@ -936,6 +982,45 @@ func _menu_button(text: String, cb: Callable) -> Button:
 	button.custom_minimum_size = Vector2(140, 36)
 	button.pressed.connect(cb)
 	return button
+
+
+class DebugMap extends Control:
+	var rooms_node: Node
+
+	func _process(_delta: float) -> void:
+		if visible:
+			queue_redraw()
+
+	func _draw() -> void:
+		draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.72))
+		if rooms_node == null or not rooms_node.has_method("debug_layout"):
+			return
+		var layout: Dictionary = rooms_node.call("debug_layout")
+		var rooms: Array = layout.get("rooms", [])
+		var min_x: float = layout.get("min_x", 0.0)
+		var max_x: float = layout.get("max_x", 1.0)
+		var min_z: float = layout.get("min_z", 0.0)
+		var max_z: float = layout.get("max_z", 1.0)
+		var span_x := maxf(max_x - min_x, 1.0)
+		var span_z := maxf(max_z - min_z, 1.0)
+		var pad := 10.0
+		var scale := minf((size.x - pad * 2.0) / span_x, (size.y - pad * 2.0) / span_z)
+		var font := ThemeDB.fallback_font
+		draw_string(font, Vector2(8, 18), "DEBUG  /", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.6))
+		for room in rooms:
+			var x := pad + (float(room.min_x) - min_x) * scale
+			var y := pad + 16.0 + (float(room.min_z) - min_z) * scale
+			var w := maxf((float(room.max_x) - float(room.min_x)) * scale, 2.0)
+			var h := maxf((float(room.max_z) - float(room.min_z)) * scale, 2.0)
+			var exit_room: bool = room.get("exit", false) == true
+			draw_rect(Rect2(x, y, w, h), Color(0.25, 0.72, 0.32) if exit_room else Color(0.42, 0.4, 0.34))
+			if exit_room:
+				draw_string(font, Vector2(x + 2, y + 14), "EXIT", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, Color(0.05, 0.12, 0.05))
+		var who: Vector3 = layout.get("player", Vector3.ZERO)
+		var px := pad + (who.x - min_x) * scale
+		var py := pad + 16.0 + (who.z - min_z) * scale
+		draw_circle(Vector2(px, py), 4.0, Color(0.95, 0.95, 0.9))
+
 
 
 func _restart() -> void:

@@ -981,6 +981,36 @@ func map_rects() -> Array:
 	return out
 
 
+func debug_layout() -> Dictionary:
+	var rooms: Array = []
+	var min_x := 1.0e9
+	var max_x := -1.0e9
+	var min_z := 1.0e9
+	var max_z := -1.0e9
+	for i in _rects.size():
+		var room: Dictionary = _rects[i]
+		var a := float(room.min_x)
+		var b := float(room.max_x)
+		var c := float(room.min_z)
+		var d := float(room.max_z)
+		min_x = minf(min_x, a)
+		max_x = maxf(max_x, b)
+		min_z = minf(min_z, c)
+		max_z = maxf(max_z, d)
+		rooms.append({
+			"min_x": a, "max_x": b, "min_z": c, "max_z": d,
+			"exit": i == _exit_i,
+		})
+	var who := Vector3.ZERO
+	if _player:
+		who = _player.global_position
+	return {
+		"rooms": rooms,
+		"min_x": min_x, "max_x": max_x, "min_z": min_z, "max_z": max_z,
+		"player": who,
+	}
+
+
 func map_threat() -> Vector3:
 	if _entity and is_instance_valid(_entity):
 		return (_entity as Node3D).global_position
