@@ -52,10 +52,14 @@ func _ready() -> void:
 	_pulse = AudioStreamPlayer.new()
 	var beat := load("res://assets/heartbeat.wav")
 	if beat is AudioStreamWAV:
-		beat.loop_mode = AudioStreamWAV.LOOP_FORWARD
-	_pulse.stream = beat
-	_pulse.volume_db = 0.0
-	_pulse.pitch_scale = 0.92
+		var copy := (beat as AudioStreamWAV).duplicate() as AudioStreamWAV
+		copy.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		_pulse.stream = copy
+	else:
+		_pulse.stream = beat
+	_heart_bus()
+	_pulse.volume_db = 6.0
+	_pulse.pitch_scale = 1.0
 	add_child(_pulse)
 	_steps = load("res://assets/footsteps.wav")
 	_scream = load("res://assets/scream.wav")
@@ -68,6 +72,17 @@ func _ready() -> void:
 	_knock.unit_size = 1.4
 	_knock.max_distance = 18.0
 	add_child(_knock)
+
+
+func _heart_bus() -> void:
+	var idx := AudioServer.get_bus_index("Heart")
+	if idx < 0:
+		AudioServer.add_bus()
+		idx = AudioServer.bus_count - 1
+		AudioServer.set_bus_name(idx, "Heart")
+		AudioServer.set_bus_send(idx, "Master")
+	AudioServer.set_bus_volume_db(idx, 8.0)
+	_pulse.bus = "Heart"
 
 
 func start() -> void:
@@ -105,8 +120,10 @@ func _process(delta: float) -> void:
 		_heart_target = move_toward(_heart_target, 0.0, delta * 0.45)
 	_heart_level = lerpf(_heart_level, _heart_target, 1.0 - exp(-1.6 * delta))
 	if _pulse:
-		_pulse.volume_db = lerpf(0.0, 9.0, _heart_level)
-		_pulse.pitch_scale = lerpf(0.92, 1.42, _heart_level)
+		if not _pulse.playing:
+			_pulse.play()
+		_pulse.volume_db = lerpf(6.0, 14.0, _heart_level)
+		_pulse.pitch_scale = lerpf(1.0, 1.38, _heart_level)
 	if _hum and _powered:
 		_hum.volume_db = -17.5 + sin(Time.get_ticks_msec() * 0.003) * 1.4
 	if not _powered:

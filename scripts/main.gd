@@ -37,10 +37,15 @@ var _auto_torch := true
 var _invert := false
 var _debug := false
 var _map: Control
+var _font_body: Font
+var _font_display: Font
+var _theme: Theme
+var _objective_glow: Label
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_prepare_ui()
 	_build_environment()
 	var rooms := Node3D.new()
 	rooms.set_script(load("res://scripts/rooms.gd"))
@@ -101,6 +106,8 @@ func _process(delta: float) -> void:
 		_batt_fill.color = Color(0.96, 0.9, 0.68) if _player.light_on else Color(0.42, 0.38, 0.28)
 	if _rooms and _objective:
 		_objective.text = str(_rooms.objective)
+		if _objective_glow:
+			_objective_glow.text = _objective.text
 	if _banner and _rooms:
 		var left: float = _rooms.banner_t
 		_banner.visible = left > 0.05 and str(_rooms.banner) != ""
@@ -118,6 +125,45 @@ func _process(delta: float) -> void:
 		_vhs_mat.set_shader_parameter("rage", rage)
 	if _fear:
 		_fear.modulate.a = clampf(near * 0.5 + rage * 0.18, 0.0, 0.62)
+
+
+func _prepare_ui() -> void:
+	var file := load("res://assets/fonts/Outfit.ttf") as Font
+	var body := FontVariation.new()
+	body.base_font = file
+	body.variation_opentype = {"wght": 420}
+	body.set_spacing(TextServer.SPACING_GLYPH, 1)
+	var display := FontVariation.new()
+	display.base_font = file
+	display.variation_opentype = {"wght": 520}
+	display.set_spacing(TextServer.SPACING_GLYPH, 3)
+	_font_body = body
+	_font_display = display
+	var theme := Theme.new()
+	theme.default_font = body
+	theme.default_font_size = 16
+	var edge := Color(0.03, 0.02, 0.015, 0.8)
+	theme.set_color("font_outline_color", "Label", edge)
+	theme.set_constant("outline_size", "Label", 4)
+	theme.set_color("font_color", "Button", Color("f3efe6"))
+	theme.set_color("font_hover_color", "Button", Color("fff8ea"))
+	theme.set_color("font_outline_color", "Button", edge)
+	theme.set_constant("outline_size", "Button", 3)
+	theme.set_color("font_color", "CheckBox", Color("e7e2d8"))
+	theme.set_color("font_hover_color", "CheckBox", Color("fff8ea"))
+	_theme = theme
+
+
+func _glow(label: Label, fill: Color, glow: Color, size: int, spread: int) -> void:
+	label.add_theme_font_override("font", _font_display)
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", fill)
+	label.add_theme_color_override("font_outline_color", glow)
+	label.add_theme_constant_override("outline_size", spread)
+	label.add_theme_color_override("font_shadow_color", Color(glow.r, glow.g, glow.b, 0.55))
+	label.add_theme_constant_override("shadow_offset_x", 0)
+	label.add_theme_constant_override("shadow_offset_y", 0)
+	label.add_theme_constant_override("shadow_outline_size", spread + 6)
 
 
 func _build_environment() -> void:
@@ -375,6 +421,7 @@ func _build_hud() -> void:
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = _theme
 	layer.add_child(root)
 	_prompt = Label.new()
 	_prompt.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -474,14 +521,17 @@ func _build_hud() -> void:
 	_objective = Label.new()
 	_objective.text = "Find the keys (0/3)"
 	_objective.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_objective.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_objective.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_objective.offset_left = -240
-	_objective.offset_top = 18
-	_objective.offset_right = 240
-	_objective.offset_bottom = 52
-	_objective.add_theme_font_size_override("font_size", 22)
-	_objective.add_theme_color_override("font_color", Color(0.93, 0.86, 0.62))
+	_objective.offset_left = -380
+	_objective.offset_top = 10
+	_objective.offset_right = 380
+	_objective.offset_bottom = 62
 	_objective.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_objective.clip_contents = false
+	_objective_glow = _objective.duplicate() as Label
+	_glow(_objective_glow, Color(0, 0, 0, 0), Color(0.95, 0.72, 0.32, 0.55), 20, 16)
+	_glow(_objective, Color(0.96, 0.9, 0.74), Color(0.55, 0.32, 0.08, 0.85), 20, 6)
 	_hurt = ColorRect.new()
 	_hurt.color = Color(0.55, 0.02, 0.02, 1.0)
 	_hurt.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -499,14 +549,15 @@ func _build_hud() -> void:
 	_banner.text = ""
 	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_banner.offset_left = -280
-	_banner.offset_top = 54
-	_banner.offset_right = 280
-	_banner.offset_bottom = 92
-	_banner.add_theme_font_size_override("font_size", 20)
-	_banner.add_theme_color_override("font_color", Color(0.95, 0.55, 0.42))
+	_banner.offset_left = -400
+	_banner.offset_top = 58
+	_banner.offset_right = 400
+	_banner.offset_bottom = 112
+	_banner.clip_contents = false
+	_glow(_banner, Color(0.98, 0.72, 0.58), Color(0.55, 0.08, 0.05, 0.7), 18, 10)
 	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_banner)
+	root.add_child(_objective_glow)
 	root.add_child(_objective)
 
 
@@ -593,6 +644,7 @@ func _build_title() -> void:
 	style.set_border_width_all(1)
 	style.set_content_margin_all(22)
 	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = _theme
 	_title.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -604,8 +656,7 @@ func _build_title() -> void:
 	box.add_child(kicker)
 	var title := Label.new()
 	title.text = "Still Rooms"
-	title.add_theme_font_size_override("font_size", 48)
-	title.add_theme_color_override("font_color", Color("f2efe8"))
+	_glow(title, Color("f4efe6"), Color(0.72, 0.52, 0.22, 0.45), 46, 10)
 	box.add_child(title)
 	var blurb := Label.new()
 	blurb.text = "Find three keys. Hold the locks until they turn. Don't let the dark walk."
@@ -651,6 +702,7 @@ func _build_pause() -> void:
 	style.set_border_width_all(1)
 	style.set_content_margin_all(18)
 	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = _theme
 	_pause.add_child(panel)
 	_pause_main = panel
 	var box := VBoxContainer.new()
@@ -660,7 +712,7 @@ func _build_pause() -> void:
 	var label := Label.new()
 	label.text = "PAUSED"
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_color_override("font_color", Color("f2efe8"))
+	_glow(label, Color("f4efe6"), Color(0.72, 0.52, 0.22, 0.4), 28, 8)
 	box.add_child(label)
 	var hint := Label.new()
 	hint.text = "Each time you drop it, the next one is a little faster and starts a little closer."
@@ -777,6 +829,7 @@ func _build_win() -> void:
 	style.set_border_width_all(1)
 	style.set_content_margin_all(22)
 	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = _theme
 	_win.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -784,8 +837,7 @@ func _build_win() -> void:
 	var title := Label.new()
 	title.text = "You got out"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 36)
-	title.add_theme_color_override("font_color", Color(0.78, 1.0, 0.74))
+	_glow(title, Color(0.82, 0.96, 0.78), Color(0.2, 0.45, 0.18, 0.45), 34, 8)
 	box.add_child(title)
 	var line := Label.new()
 	line.text = "The last lock turned. The rooms keep their lights. You do not have to."
@@ -840,6 +892,7 @@ func _build_debug_map() -> void:
 	layer.add_child(root)
 	var map := DebugMap.new()
 	map.rooms_node = _rooms
+	map.mark_font = _font_body
 	map.visible = false
 	map.process_mode = Node.PROCESS_MODE_ALWAYS
 	map.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -900,6 +953,7 @@ func _build_death() -> void:
 	style.set_border_width_all(1)
 	style.set_content_margin_all(22)
 	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = _theme
 	_death.add_child(panel)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 10)
@@ -907,8 +961,7 @@ func _build_death() -> void:
 	var title := Label.new()
 	title.text = "It got you"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_font_size_override("font_size", 36)
-	title.add_theme_color_override("font_color", Color(1.0, 0.55, 0.48))
+	_glow(title, Color(1.0, 0.72, 0.64), Color(0.45, 0.08, 0.06, 0.55), 34, 8)
 	box.add_child(title)
 	var line := Label.new()
 	line.text = "The lights come back. You can too."
@@ -932,6 +985,7 @@ func _build_settings(style: StyleBoxFlat) -> void:
 	panel.offset_right = 180
 	panel.offset_bottom = 190
 	panel.add_theme_stylebox_override("panel", style)
+	panel.theme = _theme
 	_pause.add_child(panel)
 	_pause_opts = panel
 	var box := VBoxContainer.new()
@@ -940,7 +994,7 @@ func _build_settings(style: StyleBoxFlat) -> void:
 	var title := Label.new()
 	title.text = "SETTINGS"
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.add_theme_color_override("font_color", Color("f2efe8"))
+	_glow(title, Color("f4efe6"), Color(0.72, 0.52, 0.22, 0.35), 26, 7)
 	box.add_child(title)
 	box.add_child(_slider_row("Volume", _master, func(v: float) -> void:
 		_master = v
@@ -1033,6 +1087,7 @@ func _menu_button(text: String, cb: Callable) -> Button:
 
 class DebugMap extends Control:
 	var rooms_node: Node
+	var mark_font: Font
 
 	func _process(_delta: float) -> void:
 		if visible:
@@ -1052,7 +1107,7 @@ class DebugMap extends Control:
 		var span_z := maxf(max_z - min_z, 1.0)
 		var pad := 10.0
 		var scale := minf((size.x - pad * 2.0) / span_x, (size.y - pad * 2.0) / span_z)
-		var font := ThemeDB.fallback_font
+		var font := mark_font if mark_font != null else ThemeDB.fallback_font
 		draw_string(font, Vector2(8, 18), "DEBUG  /", HORIZONTAL_ALIGNMENT_LEFT, -1, 14, Color(0.9, 0.85, 0.6))
 		for room in rooms:
 			var x := pad + (float(room.min_x) - min_x) * scale
